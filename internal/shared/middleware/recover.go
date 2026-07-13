@@ -25,7 +25,7 @@ func Recover(next http.Handler) http.Handler {
 				httpresponse.WriteError(
 					w,
 					http.StatusInternalServerError,
-					sharederrors.ErrCodeForbidden,
+					sharederrors.ErrCodeInternalError,
 					"Erro inesperado do servidor.",
 					requestID,
 					nil,

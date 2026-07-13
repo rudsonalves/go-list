@@ -1,7 +1,9 @@
 package main
 
+import httphandler "github.com/rudsonalves/go-list/internal/shared/http/handler"
+
 func registerPublicRoutes(router routeRegister) {
-	router.HandleFunc("POST /users", createUser)
+	router.Handle("POST /users", httphandler.Handle(createUser))
 }
 
 func registerAuthenticatedRoutes(router routeRegister) {
@@ -12,27 +14,27 @@ func registerAuthenticatedRoutes(router routeRegister) {
 }
 
 func registerUserRoutes(router routeRegister) {
-	router.HandleFunc("GET /users", listUsers)
-	router.HandleFunc("GET /users/{id}", getUser)
-	router.HandleFunc("PUT /users/{id}", updateUser)
-	router.HandleFunc("DELETE /users/{id}", deleteUser)
+	router.Handle("GET /users", httphandler.Handle(listUsers))
+	router.Handle("GET /users/{id}", httphandler.Handle(getUser))
+	router.Handle("PUT /users/{id}", httphandler.Handle(updateUser))
+	router.Handle("DELETE /users/{id}", httphandler.Handle(deleteUser))
 }
 
 func registerListRoutes(router routeRegister) {
-	router.HandleFunc("GET /lists", listLists)
-	router.HandleFunc("POST /lists", createList)
-	router.HandleFunc("GET /lists/{id}", getList)
-	router.HandleFunc("PUT /lists/{id}", updateList)
-	router.HandleFunc("DELETE /lists/{id}", deleteList)
+	router.Handle("GET /lists", httphandler.Handle(listLists))
+	router.Handle("POST /lists", httphandler.Handle(createList))
+	router.Handle("GET /lists/{id}", httphandler.Handle(getList))
+	router.Handle("PUT /lists/{id}", httphandler.Handle(updateList))
+	router.Handle("DELETE /lists/{id}", httphandler.Handle(deleteList))
 }
 
 func registerItemRoutes(router routeRegister) {
-	router.HandleFunc("POST /lists/{id}/items", createItem)
-	router.HandleFunc("GET /items/{id}", getItem)
-	router.HandleFunc("PATCH /items/{id}", updateItem)
-	router.HandleFunc("DELETE /items/{id}", deleteItem)
+	router.Handle("POST /lists/{id}/items", httphandler.Handle(createItem))
+	router.Handle("GET /items/{id}", httphandler.Handle(getItem))
+	router.Handle("PATCH /items/{id}", httphandler.Handle(updateItem))
+	router.Handle("DELETE /items/{id}", httphandler.Handle(deleteItem))
 }
 
 // func registerTestsRoutes(router routeRegister) {
-// 	router.HandleFunc("/debug/panic", simulatePanic)
+// 	router.Handle("/debug/panic", httphandler.Handle(simulatePanic))
 // }

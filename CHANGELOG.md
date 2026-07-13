@@ -1,5 +1,77 @@
 # Changelog
 
+## 2026/07/13 - vol2-cap08-s04
+
+This change introduces a unified application handler abstraction responsible for centralizing HTTP error handling across the GoList API. Route handlers now return errors instead of writing HTTP error responses directly, allowing consistent translation of domain errors into standardized API responses.
+
+The update also expands the shared error model, improves HTTP compliance for authentication failures, and corrects response payloads, establishing a cleaner separation between business logic and the HTTP transport layer.
+
+1. **internal/shared/http/handler**
+
+   * Added the `AppHandler` abstraction for handlers that return errors.
+   * Introduced the `Handle` adapter to convert application handlers into `http.Handler`.
+   * Centralized application error processing.
+   * Added automatic mapping between application error codes and HTTP status codes.
+   * Implemented support for validation errors and field-level response details.
+   * Added automatic `WWW-Authenticate: Bearer` header for unauthorized responses.
+   * Logged unexpected errors before returning standardized internal server error responses.
+
+2. **internal/shared/errors**
+
+   * Added the `FieldViolation` structure for validation failures.
+   * Extended `AppError` to support validation details.
+   * Added constructors for Bad Request, Validation and Conflict errors.
+   * Consolidated error creation through helper functions.
+
+3. **cmd/register_routes.go**
+
+   * Updated all route registrations to use the new application handler adapter.
+   * Replaced direct handler registration with `httphandler.Handle(...)`.
+   * Updated the test route registration to follow the same abstraction.
+
+4. **cmd/routes.go**
+
+   * Refactored the routing abstraction to work with `http.Handler` instead of `http.HandlerFunc`.
+   * Preserved middleware composition while allowing wrapped application handlers.
+
+5. **cmd/users.go**
+
+   * Updated all user handlers to return errors.
+   * Added write error verification and logging using the request identifier.
+   * Prepared handlers for centralized error propagation.
+
+6. **cmd/lists.go**
+
+   * Migrated list handlers to the new error-returning signature.
+   * Added response write error logging.
+   * Enabled integration with the centralized HTTP error pipeline.
+
+7. **cmd/items.go**
+
+   * Converted item handlers to the new application handler model.
+   * Added response write error verification and request-aware logging.
+   * Standardized handler behavior with the remaining modules.
+
+8. **cmd/routes_tests.go**
+
+   * Updated the panic simulation handler signature to match the new handler abstraction.
+
+9. **internal/shared/middleware**
+
+   * Added the `WWW-Authenticate: Bearer` header to authentication failures.
+   * Corrected the recovery middleware to return the proper internal server error code during panic recovery.
+
+10. **internal/shared/http/response**
+
+    * Corrected the JSON field name from `requet_id` to `request_id` in error responses.
+
+### Conclusion
+
+This change establishes a consistent HTTP error handling architecture by separating endpoint logic from transport concerns. Handlers now expose errors through a common abstraction while a centralized component is responsible for translating them into standardized API responses.
+
+The resulting design improves maintainability, enables richer validation responses, aligns authentication behavior with HTTP standards, and provides a solid foundation for implementing business logic throughout the GoList API.
+
+
 ## 2026/07/13 - vol2-cap08-s03
 
 This change restructures the shared infrastructure layer by consolidating middleware and HTTP utilities under a dedicated `internal/shared` package. It also introduces a standardized application error model and a richer JSON error response format to improve consistency across the API.
