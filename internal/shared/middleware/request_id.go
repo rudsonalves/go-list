@@ -6,7 +6,8 @@ import (
 	"encoding/hex"
 	"net/http"
 
-	"github.com/rudsonalves/go-list/internal/httpresponse"
+	shared_errors "github.com/rudsonalves/go-list/internal/shared/errors"
+	httpresponse "github.com/rudsonalves/go-list/internal/shared/http/response"
 )
 
 type requestIDContextKey struct{}
@@ -34,25 +35,28 @@ func GetRequestID(r *http.Request) string {
 
 func RequestID(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		id := r.Header.Get("X-Request-ID")
+		requestID := r.Header.Get("X-Request-ID")
 
-		if id == "" {
+		if requestID == "" {
 			var err error
 
-			id, err = newRequestID()
+			requestID, err = newRequestID()
 			if err != nil {
 				httpresponse.WriteError(
 					w,
 					http.StatusInternalServerError,
+					shared_errors.ErrCodeInternalError,
 					"Erro interno do servidor.",
+					requestID,
+					nil,
 				)
 				return
 			}
 		}
 
-		w.Header().Set("X-Request-ID", id)
+		w.Header().Set("X-Request-ID", requestID)
 
-		ctx := context.WithValue(r.Context(), requestIDKey, id)
+		ctx := context.WithValue(r.Context(), requestIDKey, requestID)
 		r = r.WithContext(ctx)
 
 		next.ServeHTTP(w, r)

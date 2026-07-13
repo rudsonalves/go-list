@@ -3,7 +3,7 @@ package main
 import (
 	"net/http"
 
-	"github.com/rudsonalves/go-list/internal/middleware"
+	"github.com/rudsonalves/go-list/internal/shared/middleware"
 )
 
 func main() {

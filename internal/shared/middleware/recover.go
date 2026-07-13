@@ -5,7 +5,8 @@ import (
 	"net/http"
 	"runtime/debug"
 
-	"github.com/rudsonalves/go-list/internal/httpresponse"
+	sharederrors "github.com/rudsonalves/go-list/internal/shared/errors"
+	httpresponse "github.com/rudsonalves/go-list/internal/shared/http/response"
 )
 
 func Recover(next http.Handler) http.Handler {
@@ -20,10 +21,14 @@ func Recover(next http.Handler) http.Handler {
 					debug.Stack(),
 				)
 
+				requestID := GetRequestID(r)
 				httpresponse.WriteError(
 					w,
 					http.StatusInternalServerError,
+					sharederrors.ErrCodeForbidden,
 					"Erro inesperado do servidor.",
+					requestID,
+					nil,
 				)
 			}
 		}()

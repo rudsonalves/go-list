@@ -6,7 +6,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/rudsonalves/go-list/internal/httpresponse"
+	sharederrors "github.com/rudsonalves/go-list/internal/shared/errors"
+	httpresponse "github.com/rudsonalves/go-list/internal/shared/http/response"
 )
 
 type authContextKey struct{}
@@ -57,13 +58,25 @@ func Auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token, ok := bearerToken(r)
 		if !ok {
-			httpresponse.WriteError(w, http.StatusUnauthorized, "Não autorizado.")
+			httpresponse.WriteError(
+				w, http.StatusUnauthorized,
+				sharederrors.ErrCodeUnauthorized,
+				"Não autorizado.",
+				GetRequestID(r),
+				nil,
+			)
 			return
 		}
 
 		user, err := findUserByToken(token)
 		if err != nil {
-			httpresponse.WriteError(w, http.StatusUnauthorized, "Não autorizado.")
+			httpresponse.WriteError(
+				w, http.StatusUnauthorized,
+				sharederrors.ErrCodeUnauthorized,
+				"Não autorizado.",
+				GetRequestID(r),
+				nil,
+			)
 			return
 		}
 
