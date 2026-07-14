@@ -7,7 +7,7 @@ import (
 )
 
 type routeRegister interface {
-	HandleFunc(pattern string, handler http.HandlerFunc)
+	Handle(pattern string, handler http.Handler)
 }
 
 type routeGroup struct {
@@ -15,7 +15,7 @@ type routeGroup struct {
 	middlewares []middleware.Middleware
 }
 
-func (g routeGroup) HandleFunc(pattern string, handler http.HandlerFunc) {
+func (g routeGroup) Handle(pattern string, handler http.Handler) {
 	finalHandler := middleware.Chain(
 		handler,
 		g.middlewares...,

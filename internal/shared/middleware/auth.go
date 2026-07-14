@@ -58,6 +58,7 @@ func Auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token, ok := bearerToken(r)
 		if !ok {
+			w.Header().Set("WWW-Authenticate", "Bearer")
 			httpresponse.WriteError(
 				w, http.StatusUnauthorized,
 				sharederrors.ErrCodeUnauthorized,
@@ -70,6 +71,7 @@ func Auth(next http.Handler) http.Handler {
 
 		user, err := findUserByToken(token)
 		if err != nil {
+			w.Header().Set("WWW-Authenticate", "Bearer")
 			httpresponse.WriteError(
 				w, http.StatusUnauthorized,
 				sharederrors.ErrCodeUnauthorized,

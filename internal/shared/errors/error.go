@@ -2,10 +2,16 @@ package sharederrors
 
 import "fmt"
 
-type AppError struct {
-	Code    string
+type FieldViolation struct {
+	Field   string
 	Message string
-	Err     error
+}
+
+type AppError struct {
+	Code       string
+	Message    string
+	Violations []FieldViolation
+	Err        error
 }
 
 func (e *AppError) Error() string {
@@ -20,9 +26,36 @@ func (e *AppError) Unwrap() error {
 	return e.Err
 }
 
+func NewBadRequest(message string, err error) *AppError {
+	return &AppError{
+		Code:    ErrCodeBadRequest,
+		Message: message,
+		Err:     err,
+	}
+}
+
+func NewValidation(
+	message string,
+	violations []FieldViolation,
+) *AppError {
+	return &AppError{
+		Code:       ErrCodeBadRequest,
+		Message:    message,
+		Violations: violations,
+	}
+}
+
 func NewNotFound(message string, err error) *AppError {
 	return &AppError{
 		Code:    ErrCodeNotFound,
+		Message: message,
+		Err:     err,
+	}
+}
+
+func NewConflict(message string, err error) *AppError {
+	return &AppError{
+		Code:    ErrCodeConflict,
 		Message: message,
 		Err:     err,
 	}

@@ -14,7 +14,7 @@ type FieldError struct {
 type ErrorResponse struct {
 	Code      string       `json:"code"`
 	Message   string       `json:"message"`
-	RequestID string       `json:"requet_id,omitempty"`
+	RequestID string       `json:"request_id,omitempty"`
 	Details   []FieldError `json:"details,omitempty"`
 }
 
