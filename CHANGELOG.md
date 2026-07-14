@@ -1,5 +1,113 @@
 # Changelog
 
+## 2026/07/14 - vol2-cap09-s06
+
+This change introduces environment-based application configuration for development, staging, and production profiles. It adds command-line environment selection, `.env` file loading, configuration parsing, validation, and server initialization based on the selected runtime profile.
+
+The update also refactors the HTTP startup flow, makes the CORS middleware configurable, expands automated coverage for bootstrap and server behavior, and reorganizes the Makefile to support environment-specific execution and clearer project workflows.
+
+1. **Environment configuration files**
+
+   * Added `.env.dev.example`, `.env.stag.example`, and `.env.prod.example`.
+   * Defined example values for the application environment, HTTP port, allowed CORS origin, read timeout, and debug mode.
+   * Provided distinct defaults for development, staging, and production execution profiles.
+
+2. **.gitignore**
+
+   * Added rules to exclude local `.env` files and environment-specific configuration files.
+   * Preserved versioning of `.env.example` and `.env.*.example` templates.
+
+3. **internal/bootstrap/options.go**
+
+   * Added command-line option parsing through a dedicated `flag.FlagSet`.
+   * Introduced the `Options` type for the selected environment, environment file, and debug mode.
+   * Added `-dev`, `-stag`, and `-prod` flags for environment selection.
+   * Added the optional `-debug` flag.
+   * Added validation that requires exactly one execution environment.
+
+4. **internal/bootstrap/bootstrap.go**
+
+   * Added the `Config` type to represent runtime application configuration.
+   * Defined constants for development, staging, production, and test environments.
+   * Added `.env` file loading through `godotenv`.
+   * Added validation that the selected command-line environment matches `APP_ENV`.
+   * Added parsing helpers for string, integer, boolean, and duration values.
+   * Added default values for the port, read timeout, allowed origin, and debug mode.
+   * Added support for overriding the configured debug value through the command-line option.
+   * Added configuration validation for environment names, port ranges, positive read timeouts, and allowed origins.
+   * Prevented staging and production environments from using the local development origin.
+   * Added `Config.Addr()` to produce the HTTP server address from the configured port.
+
+5. **cmd/main.go**
+
+   * Refactored HTTP server creation into `newServer`.
+   * Configured the server address and read timeout from the loaded application configuration.
+   * Extracted middleware and route initialization into `newMiddleware`.
+   * Updated CORS initialization to use the configured allowed origin.
+   * Added command-line option parsing and environment configuration loading during startup.
+   * Added startup logs for debug mode, selected environment, and server address.
+   * Replaced the direct `http.ListenAndServe` call with a configured `http.Server`.
+   * Added fatal error handling for invalid flags, invalid configuration, and server termination errors.
+
+6. **internal/shared/middleware/cors.go**
+
+   * Refactored `CORS` into a configurable middleware factory.
+   * Removed the package-level allowed-origin map and origin lookup helper.
+   * Added explicit allowed-origin injection from the application configuration.
+   * Preserved preflight handling and the configured allowed methods and headers.
+
+7. **cmd/main_test.go**
+
+   * Added tests for HTTP server construction.
+   * Verified that the configured address, handler, and read timeout are applied.
+   * Added integration-style tests for the common middleware chain.
+   * Verified CORS preflight responses and request ID propagation.
+   * Verified that authenticated routes remain protected by the authentication middleware.
+
+8. **internal/bootstrap/options_test.go**
+
+   * Added tests for development environment selection.
+   * Verified debug flag behavior.
+   * Added coverage for unknown flags, missing environment selection, and conflicting environment flags.
+
+9. **internal/bootstrap/bootstrap_test.go**
+
+   * Added table-driven tests for configuration validation.
+   * Added coverage for valid and invalid ports, environments, origins, and read timeouts.
+   * Tested server address generation.
+   * Added tests for string, integer, boolean, and duration-related environment parsing behavior.
+   * Added tests for configuration loading from temporary `.env` files.
+   * Verified default values for omitted optional settings.
+   * Verified debug overrides and production origin restrictions.
+   * Added environment cleanup helpers to prevent state leakage between tests.
+
+10. **Makefile**
+
+* Set `help` as the default target.
+* Updated the default command package path from `./cmd/golist` to `./cmd`.
+* Reorganized targets into dependency, quality, execution, database, and Git workflow groups.
+* Expanded the help output with descriptions of commonly overridden variables.
+* Added `dev`, `stag`, and `prod` targets for environment-specific application execution.
+* Added debug mode to the development execution target.
+* Improved target descriptions and error messages.
+* Preserved build, test, migration, Git, and GitHub CLI workflows while standardizing their documentation.
+
+11. **go.mod and go.sum**
+
+* Added `github.com/joho/godotenv` as a project dependency.
+* Added dependency checksums to `go.sum`.
+
+12. **bin/golist**
+
+* Added the generated GoList executable binary.
+
+### Conclusion
+
+This change establishes a structured bootstrap layer for loading and validating runtime configuration across development, staging, and production environments.
+
+The HTTP server and middleware pipeline are now initialized from validated configuration values, while the expanded test suite verifies command-line selection, environment parsing, server construction, CORS behavior, and protected routing.
+
+
 ## 2026/07/13 - vol2-cap08-s04
 
 This change introduces a unified application handler abstraction responsible for centralizing HTTP error handling across the GoList API. Route handlers now return errors instead of writing HTTP error responses directly, allowing consistent translation of domain errors into standardized API responses.
