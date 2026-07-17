@@ -7,18 +7,21 @@ import (
 	"fmt"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/rudsonalves/go-list/internal/users/domain"
 )
 
-type UserStore struct {
+type SQLUserRepository struct {
 	db *sql.DB
 }
 
-func NewUserStore(db *sql.DB) *UserStore {
-	return &UserStore{db: db}
+func NewSQLUserRepository(db *sql.DB) *SQLUserRepository {
+	return &SQLUserRepository{db: db}
 }
 
-func (s *UserStore) Create(
+var _ domain.UserRepository = (*SQLUserRepository)(nil)
+
+func (s *SQLUserRepository) Create(
 	ctx context.Context,
 	name string,
 	email string,
@@ -46,13 +49,16 @@ func (s *UserStore) Create(
 		&user.UpdatedAt,
 	)
 	if err != nil {
-		return domain.User{}, fmt.Errorf("insert user: %w", err)
+		return domain.User{}, fmt.Errorf(
+			"insert user: %w",
+			translateUserError(err),
+		)
 	}
 
 	return user, nil
 }
 
-func (s *UserStore) FindByID(
+func (s *SQLUserRepository) FindByID(
 	ctx context.Context,
 	id uuid.UUID,
 ) (domain.User, error) {
@@ -74,21 +80,59 @@ func (s *UserStore) FindByID(
 		return domain.User{}, fmt.Errorf(
 			"user %s not found: %w",
 			id,
-			err,
+			translateUserError(err),
 		)
 	}
 	if err != nil {
 		return domain.User{}, fmt.Errorf(
 			"query user by id %s: %w",
 			id,
-			err,
+			translateUserError(err),
 		)
 	}
 
 	return user, nil
 }
 
-func (s *UserStore) List(ctx context.Context) ([]domain.User, error) {
+func (s *SQLUserRepository) FindByEmail(
+	ctx context.Context,
+	email string,
+) (domain.User, error) {
+	const query = `
+		SELECT id, name, email, created_at, updated_at
+		FROM users
+		WHERE email = $1
+	`
+
+	var user domain.User
+	err := s.db.QueryRowContext(ctx, query, email).Scan(
+		&user.ID,
+		&user.Name,
+		&user.Email,
+		&user.CreatedAt,
+		&user.UpdatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.User{}, fmt.Errorf(
+			"user %s not found: %w",
+			email,
+			translateUserError(err),
+		)
+	}
+	if err != nil {
+		return domain.User{}, fmt.Errorf(
+			"query user by email %s: %w",
+			email,
+			translateUserError(err),
+		)
+	}
+
+	return user, nil
+}
+
+func (s *SQLUserRepository) List(
+	ctx context.Context,
+) ([]domain.User, error) {
 	const query = `
 		SELECT id, name, email, created_at, updated_at
 		FROM users
@@ -97,7 +141,10 @@ func (s *UserStore) List(ctx context.Context) ([]domain.User, error) {
 
 	rows, err := s.db.QueryContext(ctx, query)
 	if err != nil {
-		return nil, fmt.Errorf("query users: %w", err)
+		return nil, fmt.Errorf(
+			"query users: %w",
+			translateUserError(err),
+		)
 	}
 	defer rows.Close()
 
@@ -111,19 +158,25 @@ func (s *UserStore) List(ctx context.Context) ([]domain.User, error) {
 			&user.CreatedAt,
 			&user.UpdatedAt,
 		); err != nil {
-			return nil, fmt.Errorf("scan user: %w", err)
+			return nil, fmt.Errorf(
+				"scan user: %w",
+				translateUserError(err),
+			)
 		}
 		users = append(users, user)
 	}
 
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate users: %w", err)
+		return nil, fmt.Errorf(
+			"iterate users: %w",
+			translateUserError(err),
+		)
 	}
 
 	return users, nil
 }
 
-func (s *UserStore) Update(
+func (s *SQLUserRepository) Update(
 	ctx context.Context,
 	id uuid.UUID,
 	name string,
@@ -156,21 +209,21 @@ func (s *UserStore) Update(
 		return domain.User{}, fmt.Errorf(
 			"user %s not found: %w",
 			id,
-			err,
+			translateUserError(err),
 		)
 	}
 	if err != nil {
 		return domain.User{}, fmt.Errorf(
 			"update user %s: %w",
 			id,
-			err,
+			translateUserError(err),
 		)
 	}
 
 	return user, nil
 }
 
-func (s *UserStore) Delete(
+func (s *SQLUserRepository) Delete(
 	ctx context.Context,
 	id uuid.UUID,
 ) error {
@@ -181,16 +234,43 @@ func (s *UserStore) Delete(
 
 	result, err := s.db.ExecContext(ctx, query, id)
 	if err != nil {
-		return fmt.Errorf("delete user %s: %w", id, err)
+		return fmt.Errorf(
+			"delete user %s: %w",
+			id,
+			translateUserError(err),
+		)
 	}
 
 	affected, err := result.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("delete user %s: %w", id, err)
+		return fmt.Errorf(
+			"delete user %s: %w",
+			id,
+			translateUserError(err),
+		)
 	}
 	if affected == 0 {
-		return fmt.Errorf("user %s not found", id)
+		return fmt.Errorf(
+			"user %s not found: %w",
+			id,
+			domain.ErrUserNotFound,
+		)
 	}
 
 	return nil
+}
+
+func translateUserError(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.ErrUserNotFound
+	}
+
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) &&
+		pgErr.Code == "23505" &&
+		pgErr.ConstraintName == "users_email_unique" {
+		return domain.ErrEmailAlreadyExists
+	}
+
+	return fmt.Errorf("access users: %w", err)
 }

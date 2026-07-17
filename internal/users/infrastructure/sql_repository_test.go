@@ -11,6 +11,8 @@ import (
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/rudsonalves/go-list/internal/users/domain"
 )
 
 const (
@@ -23,6 +25,11 @@ const (
 		SELECT id, name, email, created_at, updated_at
 		FROM users
 		WHERE id = $1
+	`
+	findUserByEmailQuery = `
+		SELECT id, name, email, created_at, updated_at
+		FROM users
+		WHERE email = $1
 	`
 	listUsersQuery = `
 		SELECT id, name, email, created_at, updated_at
@@ -106,7 +113,7 @@ func TestUserStoreFindByID(t *testing.T) {
 		mock.ExpectQuery(regexp.QuoteMeta(findUserByIDQuery)).WithArgs(id).WillReturnError(sql.ErrNoRows)
 
 		_, err := store.FindByID(context.Background(), id)
-		assertError(t, err, sql.ErrNoRows, "user "+id.String()+" not found")
+		assertError(t, err, domain.ErrUserNotFound, "user "+id.String()+" not found")
 	})
 
 	t.Run("wraps database error", func(t *testing.T) {
@@ -116,6 +123,44 @@ func TestUserStoreFindByID(t *testing.T) {
 
 		_, err := store.FindByID(context.Background(), id)
 		assertError(t, err, dbErr, "query user by id "+id.String())
+	})
+}
+
+func TestUserStoreFindByEmail(t *testing.T) {
+	email := "ada@example.com"
+	id := uuid.MustParse("9764ef1d-ae2e-4ba2-a92a-d81a7d4894aa")
+	createdAt := time.Date(2026, time.July, 17, 10, 0, 0, 0, time.UTC)
+
+	t.Run("finds user", func(t *testing.T) {
+		store, mock := newMockUserStore(t)
+		mock.ExpectQuery(regexp.QuoteMeta(findUserByEmailQuery)).
+			WithArgs(email).
+			WillReturnRows(userRows().AddRow(id, "Ada Lovelace", email, createdAt, createdAt))
+
+		user, err := store.FindByEmail(context.Background(), email)
+		if err != nil {
+			t.Fatalf("FindByEmail() error = %v", err)
+		}
+		if user.ID != id || user.Name != "Ada Lovelace" || user.Email != email {
+			t.Fatalf("FindByEmail() user = %#v", user)
+		}
+	})
+
+	t.Run("reports missing user", func(t *testing.T) {
+		store, mock := newMockUserStore(t)
+		mock.ExpectQuery(regexp.QuoteMeta(findUserByEmailQuery)).WithArgs(email).WillReturnError(sql.ErrNoRows)
+
+		_, err := store.FindByEmail(context.Background(), email)
+		assertError(t, err, domain.ErrUserNotFound, "user "+email+" not found")
+	})
+
+	t.Run("wraps database error", func(t *testing.T) {
+		store, mock := newMockUserStore(t)
+		dbErr := errors.New("query failed")
+		mock.ExpectQuery(regexp.QuoteMeta(findUserByEmailQuery)).WithArgs(email).WillReturnError(dbErr)
+
+		_, err := store.FindByEmail(context.Background(), email)
+		assertError(t, err, dbErr, "query user by email "+email)
 	})
 }
 
@@ -210,7 +255,7 @@ func TestUserStoreUpdate(t *testing.T) {
 			WillReturnError(sql.ErrNoRows)
 
 		_, err := store.Update(context.Background(), id, "Ada Byron", "ada.byron@example.com")
-		assertError(t, err, sql.ErrNoRows, "user "+id.String()+" not found")
+		assertError(t, err, domain.ErrUserNotFound, "user "+id.String()+" not found")
 	})
 
 	t.Run("wraps database error", func(t *testing.T) {
@@ -242,7 +287,7 @@ func TestUserStoreDelete(t *testing.T) {
 		mock.ExpectExec(regexp.QuoteMeta(deleteUserQuery)).WithArgs(id).WillReturnResult(sqlmock.NewResult(0, 0))
 
 		err := store.Delete(context.Background(), id)
-		assertError(t, err, nil, "user "+id.String()+" not found")
+		assertError(t, err, domain.ErrUserNotFound, "user "+id.String()+" not found")
 	})
 
 	t.Run("wraps execution error", func(t *testing.T) {
@@ -264,7 +309,29 @@ func TestUserStoreDelete(t *testing.T) {
 	})
 }
 
-func newMockUserStore(t *testing.T) (*UserStore, sqlmock.Sqlmock) {
+func TestTranslateUserError(t *testing.T) {
+	t.Run("translates missing row", func(t *testing.T) {
+		if err := translateUserError(sql.ErrNoRows); !errors.Is(err, domain.ErrUserNotFound) {
+			t.Fatalf("translateUserError() error = %v", err)
+		}
+	})
+
+	t.Run("translates duplicate email", func(t *testing.T) {
+		err := &pgconn.PgError{Code: "23505", ConstraintName: "users_email_unique"}
+		if err := translateUserError(err); !errors.Is(err, domain.ErrEmailAlreadyExists) {
+			t.Fatalf("translateUserError() error = %v", err)
+		}
+	})
+
+	t.Run("preserves unexpected cause", func(t *testing.T) {
+		cause := errors.New("database unavailable")
+		if err := translateUserError(cause); !errors.Is(err, cause) {
+			t.Fatalf("translateUserError() error = %v", err)
+		}
+	})
+}
+
+func newMockUserStore(t *testing.T) (*SQLUserRepository, sqlmock.Sqlmock) {
 	t.Helper()
 
 	db, mock, err := sqlmock.New()
@@ -281,7 +348,7 @@ func newMockUserStore(t *testing.T) (*UserStore, sqlmock.Sqlmock) {
 		}
 	})
 
-	return NewUserStore(db), mock
+	return NewSQLUserRepository(db), mock
 }
 
 func userRows() *sqlmock.Rows {

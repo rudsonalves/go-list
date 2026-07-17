@@ -1,5 +1,56 @@
 # Changelog
 
+Segue o texto do commit no formato de changelog adotado no projeto:
+
+## 2026/07/17 - vol-02/cap10c
+
+This change introduces a domain-oriented repository contract for users and refactors the SQL persistence implementation to conform to it.
+
+It also adds standardized domain errors, email-based user lookup, database error translation, and expanded repository tests to verify the new behavior.
+
+1. **internal/users/domain/errors.go**
+
+   * Added `ErrUserNotFound` as the domain-level error for operations involving nonexistent users.
+   * Added `ErrEmailAlreadyExists` to represent attempts to persist duplicate user email addresses.
+   * Centralized user-related errors in the domain package so application layers do not depend directly on database-specific errors.
+
+2. **internal/users/domain/repository.go**
+
+   * Added the `UserRepository` interface to define the persistence contract required by the users domain.
+   * Defined operations for creating users and retrieving them by ID or email.
+   * Used `context.Context` in repository operations to support request cancellation, deadlines, and database context propagation.
+
+3. **internal/users/infrastructure/sql_repository.go**
+
+   * Renamed `store.go` to `sql_repository.go` to explicitly identify the SQL-based repository implementation.
+   * Renamed `UserStore` to `SQLUserRepository`.
+   * Renamed the constructor from `NewUserStore` to `NewSQLUserRepository`.
+   * Added a compile-time assertion confirming that `SQLUserRepository` implements `domain.UserRepository`.
+   * Added `FindByEmail` to retrieve users through their email address.
+   * Updated user creation, lookup, listing, update, and deletion operations to translate infrastructure errors into domain errors.
+   * Added translation of `sql.ErrNoRows` into `domain.ErrUserNotFound`.
+   * Added translation of PostgreSQL unique-constraint violations on `users_email_unique` into `domain.ErrEmailAlreadyExists`.
+   * Preserved unexpected database errors as wrapped causes while adding repository access context.
+   * Updated deletion behavior to return `domain.ErrUserNotFound` when no user row is affected.
+
+4. **internal/users/infrastructure/sql_repository_test.go**
+
+   * Renamed `store_test.go` to align the test file with the new SQL repository naming.
+   * Updated the mock repository helper to construct `SQLUserRepository`.
+   * Updated missing-user assertions to expect `domain.ErrUserNotFound` instead of `sql.ErrNoRows`.
+   * Added tests for successful user lookup by email.
+   * Added tests for missing users and database failures during email lookup.
+   * Added tests for translating missing rows into `ErrUserNotFound`.
+   * Added tests for translating duplicate email constraint violations into `ErrEmailAlreadyExists`.
+   * Added coverage confirming that unexpected database errors remain available through error wrapping.
+
+### Conclusion
+
+The users module now exposes a domain-level repository abstraction while keeping SQL-specific behavior isolated in the infrastructure layer.
+
+Repository operations provide consistent domain errors for missing users and duplicate emails, enabling upper layers to handle persistence failures without depending on SQL or PostgreSQL implementation details.
+
+
 ## 2026/07/17 - vol-02/cap10b
 
 This change set introduces the initial persistence layer for shopping lists, memberships, and shopping items. It adds the database schema required to represent shared lists, their members, ownership rules, and associated items.
