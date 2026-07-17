@@ -1,5 +1,86 @@
 # Changelog
 
+## 2026/07/17 - vol-02/cap10b
+
+This change set introduces the initial persistence layer for shopping lists, memberships, and shopping items. It adds the database schema required to represent shared lists, their members, ownership rules, and associated items.
+
+The list domain model and transactional creation workflow were also implemented, ensuring that a new list and its owner membership are persisted atomically. Automated tests cover the successful operation and the main database failure scenarios.
+
+1. **Makefile**
+
+   * Added the `MIGRATION_NAME` variable for explicitly naming new database migrations.
+   * Updated the `migrate-create` target to prefer `MIGRATION_NAME` while retaining `NAME` for backward compatibility.
+   * Improved the validation message with the new recommended migration creation syntax.
+   * Added the `migration-create` alias for the existing `migrate-create` target.
+
+2. **internal/lists/domain/list.go**
+
+   * Added the `ShoppingList` domain model.
+   * Defined UUID-based identification, list naming, and creation and update timestamp fields.
+   * Added JSON field mappings for API serialization.
+
+3. **internal/lists/infrastructure/store.go**
+
+   * Added `ListStore` as the database persistence component for shopping lists.
+   * Implemented transactional list creation through the `Create` method.
+   * Generated a UUID for each new shopping list.
+   * Inserted the list into the `shopping_lists` table and retrieved its creation and update timestamps.
+   * Added the creator to the `memberships` table with the `owner` role.
+   * Ensured that list and owner creation are committed atomically.
+   * Added contextual error wrapping for transaction initialization, list insertion, owner insertion, and transaction commit failures.
+   * Added automatic rollback for incomplete transactions.
+
+4. **internal/lists/infrastructure/store_test.go**
+
+   * Added SQL mock-based tests for `ListStore.Create`.
+   * Verified successful transactional creation of a shopping list and its owner membership.
+   * Validated the generated list identifier, name, and returned timestamps.
+   * Added coverage for failures when:
+
+     * starting the transaction;
+     * inserting the shopping list;
+     * inserting the owner membership;
+     * committing the transaction.
+   * Verified that database errors are returned with their corresponding operation context.
+   * Verified rollback behavior for failures occurring before the commit.
+
+5. **migrations/000002_create_lists_items_and_memberships.up.sql**
+
+   * Added the `shopping_lists` table with UUID identification, name, and timestamp fields.
+   * Added a constraint preventing blank list names.
+   * Added the `memberships` table to associate users with shopping lists.
+   * Defined the supported membership roles as `owner`, `editor`, and `viewer`.
+   * Added foreign keys connecting memberships to shopping lists and users.
+   * Configured list deletion to cascade to its memberships.
+   * Added a uniqueness constraint preventing duplicate memberships for the same user and list.
+   * Added a partial unique index ensuring that each shopping list has only one owner.
+   * Added an index for membership queries by user.
+
+6. **migrations/000002_create_lists_items_and_memberships.down.sql**
+
+   * Added rollback operations for the memberships and shopping lists schema.
+   * Ensured that memberships are removed before their referenced shopping lists.
+
+7. **migrations/000003_create_shopping_items.up.sql**
+
+   * Added the `shopping_items` table for storing items associated with shopping lists.
+   * Defined item description, quantity, status, and timestamp fields.
+   * Added a foreign key to `shopping_lists` with cascading deletion.
+   * Added constraints preventing blank descriptions and non-positive quantities.
+   * Restricted item status values to `pending` and `purchased`.
+   * Added an index for retrieving items by shopping list.
+
+8. **migrations/000003_create_shopping_items.down.sql**
+
+   * Added the rollback operation for the `shopping_items` table.
+
+### Conclusion
+
+The GoList persistence model now supports shopping lists, list memberships, ownership rules, and shopping items with database-level integrity constraints.
+
+Shopping-list creation is performed transactionally, ensuring that a list cannot be persisted without its corresponding owner membership. The accompanying tests validate both the expected workflow and the principal database failure paths.
+
+
 ## 2026/07/17 - vol-2/cap10
 
 This change introduces the first PostgreSQL persistence layer for GoList, covering database configuration, connection initialization, schema migration, and user storage operations.

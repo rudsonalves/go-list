@@ -15,6 +15,7 @@ POSTGRES_SERVICE := postgres
 
 MODULE ?=
 NAME ?=
+MIGRATION_NAME ?=
 PR ?=
 BRANCH ?=
 
@@ -24,6 +25,7 @@ DIFF_FILE ?= $(HOME)/diff
 .PHONY: help setup env-check db-up db-down db-status db-logs db-shell db-reset \
 	db-setup mod-init tidy fmt vet lint test test-race build run \
 	clean check migrate migrate-up migrate-down migrate-version migrate-create \
+	migration-create \
 	commit diff push pull gitlog pullmain gh-pr-create gh-pr-view gh-pr-checkout \
 	dev stag prod
 
@@ -170,15 +172,26 @@ migrate-version: env-check ## Show the current migration version for ENV
 		migrate -path $(MIGRATIONS_DIR) -database "$$DATABASE_URL" version
 
 migrate-create: ## Create migration files (usage: make migrate-create NAME=create_users_table)
-	@if [ -z "$(NAME)" ]; then \
-		echo "Error: NAME is required. Example: make migrate-create NAME=create_users_table"; \
+	@name="$(MIGRATION_NAME)"; \
+	if [ -z "$$name" ]; then \
+		name="$(NAME)"; \
+	fi; \
+	if [ -z "$$name" ]; then \
+		echo "Error: MIGRATION_NAME is required. Example: make migrate-create MIGRATION_NAME=create_users_table"; \
+		echo "Tip: NAME also works for backward compatibility."; \
 		exit 1; \
 	fi
 	@if ! command -v migrate >/dev/null 2>&1; then \
 		echo "Error: migrate CLI not found. See: https://github.com/golang-migrate/migrate"; \
 		exit 1; \
 	fi
-	@migrate create -ext sql -dir $(MIGRATIONS_DIR) -seq $(NAME)
+	@name="$(MIGRATION_NAME)"; \
+	if [ -z "$$name" ]; then \
+		name="$(NAME)"; \
+	fi; \
+	migrate create -ext sql -dir $(MIGRATIONS_DIR) -seq "$$name"
+
+migration-create: migrate-create ## Alias for migrate-create
 
 # Git and workflow
 commit: ## Commit using the file defined in COMMIT_MSG_FILE
