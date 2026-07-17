@@ -8,17 +8,21 @@ CMD_PATH ?= ./cmd
 BIN_DIR ?= ./bin
 BIN_PATH ?= $(BIN_DIR)/$(APP_NAME)
 MIGRATIONS_DIR ?= ./migrations
+ENV ?= dev
+ENV_FILE := .env.$(ENV)
+COMPOSE := docker compose --env-file $(ENV_FILE)
+POSTGRES_SERVICE := postgres
 
 MODULE ?=
 NAME ?=
 PR ?=
 BRANCH ?=
-DB_URL ?=
 
 COMMIT_MSG_FILE ?= $(HOME)/commit.md
 DIFF_FILE ?= $(HOME)/diff
 
-.PHONY: help setup db-setup mod-init tidy fmt vet lint test test-race build run \
+.PHONY: help setup env-check db-up db-down db-status db-logs db-shell db-reset \
+	db-setup mod-init tidy fmt vet lint test test-race build run \
 	clean check migrate-up migrate-down migrate-version migrate-create \
 	commit diff push pull gitlog pullmain gh-pr-create gh-pr-view gh-pr-checkout \
 	dev stag prod
@@ -29,7 +33,7 @@ help: ## Show available targets and common variables
 	@printf "  %-18s %s\n" "APP_NAME" "Name of the generated binary (default: $(APP_NAME))"
 	@printf "  %-18s %s\n" "CMD_PATH" "Main package used by build/run (default: $(CMD_PATH))"
 	@printf "  %-18s %s\n" "BIN_DIR" "Output directory for the binary (default: $(BIN_DIR))"
-	@printf "  %-18s %s\n" "DB_URL" "Connection URL used by migration targets"
+	@printf "  %-18s %s\n" "ENV" "Environment loaded from .env.ENV (default: $(ENV))"
 	@printf "  %-18s %s\n" "MIGRATIONS_DIR" "Migrations directory (default: $(MIGRATIONS_DIR))"
 
 # Bootstrap and dependencies
@@ -98,13 +102,39 @@ prod: ## Run with .env.prod
 	go run $(CMD_PATH) -prod
 
 # Database and migrations
-db-setup: migrate-up ## Apply the database schema using migrations only
-
-migrate-up: ## Apply all pending migrations (requires migrate and DB_URL)
-	@if [ -z "$(DB_URL)" ]; then \
-		echo "Error: DB_URL is required. Example: make migrate-up DB_URL=postgres://..."; \
+env-check:
+	@if [ ! -f "$(ENV_FILE)" ]; then \
+		echo "Error: environment file not found: $(ENV_FILE)"; \
 		exit 1; \
 	fi
+
+db-up: env-check ## Start PostgreSQL (usage: make db-up ENV=dev)
+	@$(COMPOSE) up -d --wait $(POSTGRES_SERVICE)
+
+db-down: env-check ## Stop and remove the selected environment containers
+	@$(COMPOSE) down
+
+db-status: env-check ## Show PostgreSQL status for the selected environment
+	@$(COMPOSE) ps $(POSTGRES_SERVICE)
+
+db-logs: env-check ## Follow PostgreSQL logs for the selected environment
+	@$(COMPOSE) logs -f $(POSTGRES_SERVICE)
+
+db-shell: env-check ## Open psql in PostgreSQL for the selected environment
+	@$(COMPOSE) exec $(POSTGRES_SERVICE) \
+		sh -c 'psql -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"'
+
+db-reset: env-check ## Recreate PostgreSQL and its volume (not allowed in production)
+	@if [ "$(ENV)" = "prod" ]; then \
+		echo "Error: db-reset is not allowed in production."; \
+		exit 1; \
+	fi
+	@$(COMPOSE) down -v
+	@$(COMPOSE) up -d --wait $(POSTGRES_SERVICE)
+
+db-setup: db-up migrate-up ## Start PostgreSQL and apply all pending migrations
+
+migrate-up: env-check ## Apply all pending migrations for ENV
 	@if [ ! -d "$(MIGRATIONS_DIR)" ]; then \
 		echo "Error: migrations directory not found: $(MIGRATIONS_DIR)"; \
 		exit 1; \
@@ -118,29 +148,24 @@ migrate-up: ## Apply all pending migrations (requires migrate and DB_URL)
 		exit 1; \
 	fi
 	@echo "Applying database schema changes via migrations only..."
-	@migrate -path $(MIGRATIONS_DIR) -database "$(DB_URL)" up
+	@set -a; . "$(ENV_FILE)"; set +a; \
+		migrate -path $(MIGRATIONS_DIR) -database "$$DATABASE_URL" up
 
-migrate-down: ## Revert one migration step (requires migrate and DB_URL)
-	@if [ -z "$(DB_URL)" ]; then \
-		echo "Error: DB_URL is required. Example: make migrate-down DB_URL=postgres://..."; \
-		exit 1; \
-	fi
+migrate-down: env-check ## Revert one migration step for ENV
 	@if ! command -v migrate >/dev/null 2>&1; then \
 		echo "Error: migrate CLI not found. See: https://github.com/golang-migrate/migrate"; \
 		exit 1; \
 	fi
-	@migrate -path $(MIGRATIONS_DIR) -database "$(DB_URL)" down 1
+	@set -a; . "$(ENV_FILE)"; set +a; \
+		migrate -path $(MIGRATIONS_DIR) -database "$$DATABASE_URL" down 1
 
-migrate-version: ## Show the current migration version (requires migrate and DB_URL)
-	@if [ -z "$(DB_URL)" ]; then \
-		echo "Error: DB_URL is required. Example: make migrate-version DB_URL=postgres://..."; \
-		exit 1; \
-	fi
+migrate-version: env-check ## Show the current migration version for ENV
 	@if ! command -v migrate >/dev/null 2>&1; then \
 		echo "Error: migrate CLI not found. See: https://github.com/golang-migrate/migrate"; \
 		exit 1; \
 	fi
-	@migrate -path $(MIGRATIONS_DIR) -database "$(DB_URL)" version
+	@set -a; . "$(ENV_FILE)"; set +a; \
+		migrate -path $(MIGRATIONS_DIR) -database "$$DATABASE_URL" version
 
 migrate-create: ## Create migration files (usage: make migrate-create NAME=create_users_table)
 	@if [ -z "$(NAME)" ]; then \

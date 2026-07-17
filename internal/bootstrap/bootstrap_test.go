@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -36,6 +37,39 @@ func TestConfig_validate(t *testing.T) {
 			},
 			wantErr: true,
 			errMsg:  "port can't be empty",
+		},
+		{
+			name: "non-numeric port",
+			cfg: Config{
+				Environment:   "dev",
+				Port:          "http",
+				AllowedOrigin: "http://localhost:5173",
+				ReadTimeout:   5 * time.Second,
+			},
+			wantErr: true,
+			errMsg:  "invalid port \"http\": expected a number between 1 and 65535",
+		},
+		{
+			name: "port below range",
+			cfg: Config{
+				Environment:   "dev",
+				Port:          "0",
+				AllowedOrigin: "http://localhost:5173",
+				ReadTimeout:   5 * time.Second,
+			},
+			wantErr: true,
+			errMsg:  "invalid port \"0\": expected a number between 1 and 65535",
+		},
+		{
+			name: "port above range",
+			cfg: Config{
+				Environment:   "dev",
+				Port:          "65536",
+				AllowedOrigin: "http://localhost:5173",
+				ReadTimeout:   5 * time.Second,
+			},
+			wantErr: true,
+			errMsg:  "invalid port \"65536\": expected a number between 1 and 65535",
 		},
 		{
 			name: "invalid environment",
@@ -91,6 +125,17 @@ func TestConfig_validate(t *testing.T) {
 			},
 			wantErr: true,
 			errMsg:  "allowed origin \"http://localhost:5173\" is invalid for environment \"prod\"",
+		},
+		{
+			name: "staging with local allowed origin",
+			cfg: Config{
+				Environment:   "stag",
+				Port:          "8080",
+				AllowedOrigin: "http://localhost:5173",
+				ReadTimeout:   5 * time.Second,
+			},
+			wantErr: true,
+			errMsg:  "allowed origin \"http://localhost:5173\" is invalid for environment \"stag\"",
 		},
 	}
 
@@ -306,6 +351,26 @@ func clearLoadConfigEnv(t *testing.T) {
 }
 
 func TestLoadConfig(t *testing.T) {
+	t.Run("requires environment option", func(t *testing.T) {
+		_, err := LoadConfig(Options{EnvFile: ".env.dev"})
+		if err == nil {
+			t.Fatal("LoadConfig() expected error, got nil")
+		}
+		if err.Error() != "environment option is required" {
+			t.Errorf("error = %q, want %q", err, "environment option is required")
+		}
+	})
+
+	t.Run("requires environment file option", func(t *testing.T) {
+		_, err := LoadConfig(Options{Environment: EnvDevelopment})
+		if err == nil {
+			t.Fatal("LoadConfig() expected error, got nil")
+		}
+		if err.Error() != "environment file option is required" {
+			t.Errorf("error = %q, want %q", err, "environment file option is required")
+		}
+	})
+
 	t.Run("returns error when selected environment file is missing", func(t *testing.T) {
 		clearLoadConfigEnv(t)
 		original, _ := os.Getwd()
@@ -318,6 +383,59 @@ func TestLoadConfig(t *testing.T) {
 		_, err := LoadConfig(Options{Environment: EnvDevelopment, EnvFile: ".env.dev"})
 		if err == nil {
 			t.Fatal("LoadConfig() expected error, got nil")
+		}
+	})
+
+	t.Run("requires APP_ENV in selected file", func(t *testing.T) {
+		clearLoadConfigEnv(t)
+		envFile := writeEnvironmentFile(t, "PORT=8080\n")
+
+		_, err := LoadConfig(Options{Environment: EnvDevelopment, EnvFile: envFile})
+		if err == nil {
+			t.Fatal("LoadConfig() expected error, got nil")
+		}
+		if err.Error() != "APP_ENV is required" {
+			t.Errorf("error = %q, want %q", err, "APP_ENV is required")
+		}
+	})
+
+	t.Run("rejects environment mismatch", func(t *testing.T) {
+		clearLoadConfigEnv(t)
+		envFile := writeEnvironmentFile(t, "APP_ENV=prod\n")
+
+		_, err := LoadConfig(Options{Environment: EnvDevelopment, EnvFile: envFile})
+		if err == nil {
+			t.Fatal("LoadConfig() expected error, got nil")
+		}
+		want := "environment mismatch: selected \"dev\", APP_ENV is \"prod\""
+		if err.Error() != want {
+			t.Errorf("error = %q, want %q", err, want)
+		}
+	})
+
+	t.Run("rejects invalid DEBUG", func(t *testing.T) {
+		clearLoadConfigEnv(t)
+		envFile := writeEnvironmentFile(t, "APP_ENV=dev\nDEBUG=yes\n")
+
+		_, err := LoadConfig(Options{Environment: EnvDevelopment, EnvFile: envFile})
+		if err == nil {
+			t.Fatal("LoadConfig() expected error, got nil")
+		}
+		if !strings.Contains(err.Error(), "DEBUG must be a boolean") {
+			t.Errorf("error = %q, want DEBUG boolean validation", err)
+		}
+	})
+
+	t.Run("rejects invalid READ_TIMEOUT_SECONDS", func(t *testing.T) {
+		clearLoadConfigEnv(t)
+		envFile := writeEnvironmentFile(t, "APP_ENV=dev\nREAD_TIMEOUT_SECONDS=slow\n")
+
+		_, err := LoadConfig(Options{Environment: EnvDevelopment, EnvFile: envFile})
+		if err == nil {
+			t.Fatal("LoadConfig() expected error, got nil")
+		}
+		if !strings.Contains(err.Error(), "READ_TIMEOUT_SECONDS must be an integer") {
+			t.Errorf("error = %q, want read timeout integer validation", err)
 		}
 	})
 
@@ -446,4 +564,15 @@ func TestLoadConfig(t *testing.T) {
 			t.Error("LoadConfig() expected validation error, got nil")
 		}
 	})
+}
+
+func writeEnvironmentFile(t *testing.T, content string) string {
+	t.Helper()
+
+	path := filepath.Join(t.TempDir(), ".env")
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatalf("write environment file: %v", err)
+	}
+
+	return path
 }

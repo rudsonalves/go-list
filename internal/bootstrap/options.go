@@ -22,6 +22,9 @@ func ParseOptions(args []string) (Options, error) {
 	if err := flags.Parse(args); err != nil {
 		return Options{}, err
 	}
+	if flags.NArg() != 0 {
+		return Options{}, errors.New("positional arguments are not supported")
+	}
 
 	if (*dev && *stag) || (*dev && *prod) || (*stag && *prod) {
 		return Options{}, errors.New("specify only one of -dev, -stag, or -prod")

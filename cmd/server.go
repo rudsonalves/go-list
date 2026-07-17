@@ -1,0 +1,45 @@
+package main
+
+import (
+	"net/http"
+
+	"github.com/rudsonalves/go-list/internal/bootstrap"
+	"github.com/rudsonalves/go-list/internal/shared/middleware"
+)
+
+func newServer(cfg bootstrap.Config, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:        cfg.Addr(),
+		Handler:     handler,
+		ReadTimeout: cfg.ReadTimeout,
+	}
+}
+
+func newMiddleware(cfg bootstrap.Config) http.Handler {
+	mux := http.NewServeMux()
+
+	common := []middleware.Middleware{
+		middleware.RequestID,
+		middleware.Logging,
+		middleware.Recover,
+		middleware.CORS(cfg.AllowedOrigin),
+	}
+
+	protected := []middleware.Middleware{
+		middleware.Auth,
+	}
+
+	publicRoutes := routeGroup{
+		mux: mux,
+	}
+
+	authenticatedRoutes := routeGroup{
+		mux:         mux,
+		middlewares: protected,
+	}
+
+	registerPublicRoutes(publicRoutes)
+	registerAuthenticatedRoutes(authenticatedRoutes)
+
+	return middleware.Chain(mux, common...)
+}

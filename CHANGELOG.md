@@ -1,5 +1,134 @@
 # Changelog
 
+## 2026/07/17 - vol-2/cap09-tests
+
+This change introduces environment-aware application configuration and restructures the GoList startup process around a dedicated bootstrap module. The server can now be initialized for development, staging, or production using explicit command-line flags and environment files.
+
+The update also makes HTTP server parameters and CORS behavior configurable, expands the project Makefile with environment-specific execution targets, and adds comprehensive tests for configuration loading, option parsing, middleware composition, and server creation.
+
+### Environment configuration
+
+1. **.env.dev.example**
+
+   * Added the development environment configuration template.
+   * Defined the development profile, server port, local allowed origin, read timeout, and enabled debug mode.
+
+2. **.env.stag.example**
+
+   * Added the staging environment configuration template.
+   * Defined the staging profile, server port, staging allowed origin, read timeout, and disabled debug mode.
+
+3. **.env.prod.example**
+
+   * Added the production environment configuration template.
+   * Defined the production profile, server port, production allowed origin, read timeout, and disabled debug mode.
+
+4. **.gitignore**
+
+   * Added rules to exclude local `.env` files from version control.
+   * Preserved generic and environment-specific example files so configuration templates remain tracked.
+
+### Application bootstrap
+
+5. **internal/bootstrap/bootstrap.go**
+
+   * Added the `Config` type to centralize the application environment, port, allowed origin, read timeout, and debug state.
+   * Added constants for development, staging, production, and test environments.
+   * Added `Config.Addr` to derive the HTTP server address from the configured port.
+   * Implemented configuration loading through environment-specific files using `godotenv`.
+   * Added validation to ensure the selected command-line environment matches `APP_ENV`.
+   * Added default values for the server port, read timeout, development origin, and debug behavior.
+   * Added parsing helpers for string, integer, boolean, and duration environment values.
+   * Added validation for environment names, port ranges, positive read timeouts, required origins, and invalid local origins in staging or production.
+
+6. **internal/bootstrap/options.go**
+
+   * Added the `Options` type for startup configuration.
+   * Implemented command-line parsing for `-dev`, `-stag`, `-prod`, and `-debug`.
+   * Mapped each environment flag to its corresponding `.env` file.
+   * Added validation requiring exactly one environment profile.
+   * Added errors for missing environments, conflicting environment flags, and unsupported flags.
+
+7. **go.mod and go.sum**
+
+   * Added `github.com/joho/godotenv` as a project dependency.
+   * Added dependency checksums for reproducible module resolution.
+
+### Server initialization and middleware
+
+8. **cmd/main.go**
+
+   * Refactored server construction into the testable `newServer` function.
+   * Configured the HTTP server address and read timeout from `bootstrap.Config`.
+   * Extracted middleware and route composition into the `newMiddleware` function.
+   * Updated CORS initialization to receive the allowed origin from the active environment configuration.
+   * Added command-line option parsing before application startup.
+   * Added environment file loading and configuration validation.
+   * Added startup logging for debug mode, server address, and active environment.
+   * Replaced the direct `http.ListenAndServe` call with a configured `http.Server`.
+   * Added fatal logging for invalid flags, invalid configuration, and server termination errors.
+
+9. **internal/shared/middleware/cors.go**
+
+   * Refactored `CORS` into a configurable middleware factory.
+   * Removed the package-level allowed-origin map and origin validation helper.
+   * Added support for injecting a single environment-specific allowed origin.
+   * Preserved preflight handling and the configured allowed methods and headers.
+   * Continued emitting `Access-Control-Allow-Origin` and `Vary: Origin` only when the request origin matches the configured value.
+
+### Tests
+
+10. **cmd/main_test.go**
+
+* Added tests for HTTP server construction.
+* Verified the configured address, handler, and read timeout.
+* Added integration-style tests for the common middleware chain.
+* Verified CORS preflight responses and request ID propagation.
+* Added coverage for authenticated route protection and the `WWW-Authenticate` response header.
+
+11. **internal/bootstrap/bootstrap_test.go**
+
+* Added table-driven tests for configuration validation.
+* Covered valid configurations, empty and invalid ports, unsupported environments, invalid read timeouts, missing origins, and local origins in production.
+* Added tests for address construction.
+* Added coverage for string, integer, boolean, and duration environment parsing behavior.
+* Added tests for configuration loading from temporary environment files.
+* Verified default values for optional development settings.
+* Added coverage for missing files, invalid configuration values, debug overrides, and production origin requirements.
+* Added environment cleanup helpers to prevent process-level environment variables from leaking between tests.
+
+12. **internal/bootstrap/options_test.go**
+
+* Added tests for development environment selection.
+* Verified debug flag handling.
+* Added coverage for unknown flags, missing environment selection, and conflicting environment flags.
+
+### Development workflow
+
+13. **Makefile**
+
+* Changed the default target to `help`.
+* Updated the application command path from `./cmd/golist` to `./cmd`.
+* Expanded the help output with descriptions of commonly overridden variables.
+* Reorganized targets into dependency, quality, build, database, and Git workflow groups.
+* Added `dev`, `stag`, and `prod` targets for environment-specific application execution.
+* Updated the development target to enable debug mode explicitly.
+* Improved descriptions and error messages across linting, testing, migration, build, Git, and GitHub CLI targets.
+* Made `golangci-lint` absence fail explicitly instead of continuing silently.
+* Preserved configurable module, migration, branch, pull request, commit message, and diff file variables.
+* Updated Git history output to run silently through the Makefile command wrapper.
+
+14. **bin/golist**
+
+* Added the generated GoList executable binary under the configured build output directory.
+
+### Conclusion
+
+This change establishes a validated, environment-specific bootstrap process for GoList and removes hard-coded server and CORS configuration from the application startup path.
+
+The application can now be executed consistently across development, staging, and production profiles, with automated tests covering the main configuration, server, and middleware behaviors. The expanded Makefile also provides a clearer and more complete local development workflow.
+
+
 ## 2026/07/14 - vol2-cap09-s06
 
 This change introduces environment-based application configuration for development, staging, and production profiles. It adds command-line environment selection, `.env` file loading, configuration parsing, validation, and server initialization based on the selected runtime profile.
