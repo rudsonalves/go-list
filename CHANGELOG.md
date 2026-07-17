@@ -1,5 +1,158 @@
 # Changelog
 
+## 2026/07/17 - vol-2/cap10
+
+This change introduces the first PostgreSQL persistence layer for GoList, covering database configuration, connection initialization, schema migration, and user storage operations.
+
+The application now validates connection-pool settings, establishes and verifies the database connection during startup, and provides a tested SQL-backed store for user CRUD operations.
+
+### Database configuration and initialization
+
+1. **Environment configuration examples**
+
+   * Added database connection-pool settings to the development, staging, and production environment examples.
+   * Defined configurable limits for maximum open and idle connections.
+   * Added connection maximum idle time and lifetime settings.
+   * Preserved environment-specific PostgreSQL credentials and restart policies.
+
+2. **internal/bootstrap/config.go**
+
+   * Extracted the application configuration types and validation logic from `bootstrap.go`.
+   * Added `DBConfig` to represent the database URL and connection-pool settings.
+   * Extended `Config` with the database configuration.
+   * Added validation for:
+
+     * required database URL;
+     * positive maximum open connections;
+     * non-negative maximum idle connections;
+     * maximum idle connections not exceeding maximum open connections;
+     * positive connection idle time;
+     * positive connection lifetime.
+   * Preserved validation of the server port, environment, read timeout, and allowed CORS origin.
+   * Kept the `Addr` helper for generating the HTTP server address.
+
+3. **internal/bootstrap/bootstrap.go**
+
+   * Extended `LoadConfig` to read the database URL and connection-pool settings from environment variables.
+   * Added default values for optional pool settings:
+
+     * 10 maximum open connections;
+     * 5 maximum idle connections;
+     * 300 seconds maximum idle time;
+     * 1,800 seconds maximum connection lifetime.
+   * Converted the duration settings from seconds into `time.Duration` values.
+   * Included the resulting `DBConfig` in the application configuration.
+   * Delegated application and database validation to the configuration types defined in `config.go`.
+
+4. **internal/bootstrap/bootstrap_test.go**
+
+   * Updated the environment-variable cleanup helpers to include all database settings.
+   * Added tests for invalid numeric database configuration values.
+   * Added coverage for rejecting idle-connection limits greater than the open-connection limit.
+   * Updated configuration-loading tests to provide the required database URL.
+   * Verified the default database pool limits and connection durations.
+   * Added coverage for the default local allowed origin in the test environment.
+   * Moved configuration validation and address tests to the dedicated configuration test file.
+
+5. **internal/bootstrap/config_test.go**
+
+   * Added isolated tests for application configuration validation.
+   * Added table-driven tests for every `DBConfig` validation rule.
+   * Preserved tests for valid and invalid ports, environments, timeouts, and allowed origins.
+   * Added tests for the `Config.Addr` helper after its extraction from `bootstrap.go`.
+
+6. **cmd/database.go**
+
+   * Added database initialization using `database/sql` with the pgx standard-library driver.
+   * Configured maximum open connections, maximum idle connections, idle timeout, and connection lifetime.
+   * Added a five-second timeout for the initial database health check.
+   * Verified connectivity through `PingContext` before returning the connection.
+   * Closed the database handle when the connectivity check fails.
+   * Wrapped connection-opening and ping failures with operation-specific context.
+   * Exposed replaceable database-opening and timeout variables to support isolated tests.
+
+7. **cmd/database_test.go**
+
+   * Added tests for database driver initialization failures.
+   * Verified that connection-opening errors are wrapped and returned without a database handle.
+   * Verified that failed health checks close the database connection.
+   * Added a successful initialization test using `sqlmock`.
+   * Confirmed that the configured maximum number of open connections is applied.
+   * Restored injectable database variables after the test suite completes.
+
+8. **cmd/main.go**
+
+   * Initialized the PostgreSQL connection after loading and validating the application configuration.
+   * Added fatal startup handling when the database cannot be opened or reached.
+   * Deferred database closure for orderly resource cleanup when the application terminates.
+   * Ensured that the HTTP server starts only after database connectivity has been verified.
+
+### User persistence
+
+9. **internal/users/domain/user.go**
+
+   * Added the initial user domain model.
+   * Defined UUID identification, name, email, creation time, and update time fields.
+   * Added JSON field names for future API serialization.
+
+10. **internal/users/infrastructure/store.go**
+
+* Added `UserStore` backed by `database/sql`.
+* Added a constructor receiving the shared database connection.
+* Implemented user creation with generated UUIDs and returned database timestamps.
+* Implemented user lookup by UUID.
+* Implemented ordered user listing.
+* Implemented user updates with automatic `updated_at` refresh.
+* Implemented user deletion with affected-row validation.
+* Added contextual error wrapping for inserts, queries, scans, row iteration, updates, and deletions.
+* Added explicit handling for missing users returned as `sql.ErrNoRows`.
+
+11. **internal/users/infrastructure/store_test.go**
+
+* Added SQL-mocked tests for all user store operations.
+* Verified successful user creation, generated UUIDs, and returned timestamps.
+* Covered create, lookup, list, update, and delete database failures.
+* Added missing-user scenarios for lookup, update, and deletion.
+* Verified empty user-list behavior.
+* Added coverage for row scanning and iteration errors.
+* Verified affected-row handling during deletion.
+* Added shared test helpers for mock store creation, user result rows, and wrapped-error assertions.
+
+### Database schema and tooling
+
+12. **migrations/000001_create_users.up.sql**
+
+* Added the initial `users` table migration.
+* Defined UUID primary keys and required name and email fields.
+* Added creation and update timestamps with database-generated defaults.
+* Added constraints preventing blank names and email addresses.
+* Added a unique constraint for user email addresses.
+
+13. **migrations/000001_create_users.down.sql**
+
+* Added the rollback migration for removing the `users` table.
+* Used conditional table removal to make rollback tolerant of an already-absent table.
+
+14. **Makefile**
+
+* Added `migrate` as an alias for applying pending migrations.
+* Included the new target in the phony target declaration.
+* Documented environment selection through the target usage message.
+
+15. **go.mod and go.sum**
+
+* Added pgx as the PostgreSQL driver used through `database/sql`.
+* Added `go-sqlmock` for isolated database and repository tests.
+* Added Google UUID support for user identifiers.
+* Registered the transitive dependencies required by the new database packages.
+
+### Conclusion
+
+GoList now has the foundational database infrastructure required for persistent application data. Configuration, validation, connection management, startup verification, and migration support are integrated into the application bootstrap process.
+
+The user module now includes its initial domain entity and a fully tested PostgreSQL store supporting CRUD operations with contextual error handling. This establishes the base for connecting the HTTP layer to persistent user data in subsequent changes.
+
+
 ## 2026/07/17 - vol-2/cap09-tests
 
 This change introduces environment-aware application configuration and restructures the GoList startup process around a dedicated bootstrap module. The server can now be initialized for development, staging, or production using explicit command-line flags and environment files.

@@ -18,12 +18,17 @@ func main() {
 		log.Fatalf("invalid configuration: %v", err)
 	}
 
+	db, err := openDatabase(cfg.Database)
+	if err != nil {
+		log.Fatalf("failed to connect to database: %v", err)
+	}
+	defer db.Close()
+
 	if cfg.Debug {
 		log.Println("debug mode enabled")
 	}
 
 	handler := newMiddleware(cfg)
-
 	server := newServer(cfg, handler)
 	log.Printf("server initialized: addr=%s env=%s",
 		server.Addr,

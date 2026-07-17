@@ -23,7 +23,7 @@ DIFF_FILE ?= $(HOME)/diff
 
 .PHONY: help setup env-check db-up db-down db-status db-logs db-shell db-reset \
 	db-setup mod-init tidy fmt vet lint test test-race build run \
-	clean check migrate-up migrate-down migrate-version migrate-create \
+	clean check migrate migrate-up migrate-down migrate-version migrate-create \
 	commit diff push pull gitlog pullmain gh-pr-create gh-pr-view gh-pr-checkout \
 	dev stag prod
 
@@ -133,6 +133,8 @@ db-reset: env-check ## Recreate PostgreSQL and its volume (not allowed in produc
 	@$(COMPOSE) up -d --wait $(POSTGRES_SERVICE)
 
 db-setup: db-up migrate-up ## Start PostgreSQL and apply all pending migrations
+
+migrate: migrate-up ## Apply all pending migrations (usage: make migrate ENV=dev)
 
 migrate-up: env-check ## Apply all pending migrations for ENV
 	@if [ ! -d "$(MIGRATIONS_DIR)" ]; then \

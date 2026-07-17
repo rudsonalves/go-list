@@ -8,175 +8,6 @@ import (
 	"time"
 )
 
-// --- Config.validate() ---
-
-func TestConfig_validate(t *testing.T) {
-	tests := []struct {
-		name    string
-		cfg     Config
-		wantErr bool
-		errMsg  string
-	}{
-		{
-			name: "valid config",
-			cfg: Config{
-				Environment:   "dev",
-				Port:          "8080",
-				AllowedOrigin: "http://localhost:5173",
-				ReadTimeout:   5 * time.Second,
-			},
-			wantErr: false,
-		},
-		{
-			name: "empty port",
-			cfg: Config{
-				Environment:   "dev",
-				Port:          "",
-				AllowedOrigin: "http://localhost:5173",
-				ReadTimeout:   5 * time.Second,
-			},
-			wantErr: true,
-			errMsg:  "port can't be empty",
-		},
-		{
-			name: "non-numeric port",
-			cfg: Config{
-				Environment:   "dev",
-				Port:          "http",
-				AllowedOrigin: "http://localhost:5173",
-				ReadTimeout:   5 * time.Second,
-			},
-			wantErr: true,
-			errMsg:  "invalid port \"http\": expected a number between 1 and 65535",
-		},
-		{
-			name: "port below range",
-			cfg: Config{
-				Environment:   "dev",
-				Port:          "0",
-				AllowedOrigin: "http://localhost:5173",
-				ReadTimeout:   5 * time.Second,
-			},
-			wantErr: true,
-			errMsg:  "invalid port \"0\": expected a number between 1 and 65535",
-		},
-		{
-			name: "port above range",
-			cfg: Config{
-				Environment:   "dev",
-				Port:          "65536",
-				AllowedOrigin: "http://localhost:5173",
-				ReadTimeout:   5 * time.Second,
-			},
-			wantErr: true,
-			errMsg:  "invalid port \"65536\": expected a number between 1 and 65535",
-		},
-		{
-			name: "invalid environment",
-			cfg: Config{
-				Environment:   "production",
-				Port:          "8080",
-				AllowedOrigin: "https://example.com",
-				ReadTimeout:   5 * time.Second,
-			},
-			wantErr: true,
-			errMsg:  "invalid environment \"production\"",
-		},
-		{
-			name: "zero read timeout",
-			cfg: Config{
-				Environment:   "dev",
-				Port:          "8080",
-				AllowedOrigin: "http://localhost:5173",
-				ReadTimeout:   0,
-			},
-			wantErr: true,
-			errMsg:  "read timeout must be greater than zero",
-		},
-		{
-			name: "negative read timeout",
-			cfg: Config{
-				Environment:   "dev",
-				Port:          "8080",
-				AllowedOrigin: "http://localhost:5173",
-				ReadTimeout:   -1 * time.Second,
-			},
-			wantErr: true,
-			errMsg:  "read timeout must be greater than zero",
-		},
-		{
-			name: "empty allowed origin",
-			cfg: Config{
-				Environment:   "prod",
-				Port:          "8080",
-				AllowedOrigin: "",
-				ReadTimeout:   5 * time.Second,
-			},
-			wantErr: true,
-			errMsg:  "allowed origin is required",
-		},
-		{
-			name: "prod with local allowed origin",
-			cfg: Config{
-				Environment:   "prod",
-				Port:          "8080",
-				AllowedOrigin: "http://localhost:5173",
-				ReadTimeout:   5 * time.Second,
-			},
-			wantErr: true,
-			errMsg:  "allowed origin \"http://localhost:5173\" is invalid for environment \"prod\"",
-		},
-		{
-			name: "staging with local allowed origin",
-			cfg: Config{
-				Environment:   "stag",
-				Port:          "8080",
-				AllowedOrigin: "http://localhost:5173",
-				ReadTimeout:   5 * time.Second,
-			},
-			wantErr: true,
-			errMsg:  "allowed origin \"http://localhost:5173\" is invalid for environment \"stag\"",
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := tt.cfg.validate()
-			if (err != nil) != tt.wantErr {
-				t.Errorf("validate() error = %v, wantErr = %v", err, tt.wantErr)
-				return
-			}
-			if tt.wantErr && err.Error() != tt.errMsg {
-				t.Errorf("validate() error message = %q, want %q", err.Error(), tt.errMsg)
-			}
-		})
-	}
-}
-
-// --- Config.Addr() ---
-
-func TestConfig_Addr(t *testing.T) {
-	tests := []struct {
-		name string
-		port string
-		want string
-	}{
-		{"standard port", "8080", ":8080"},
-		{"port 80", "80", ":80"},
-		{"port 443", "443", ":443"},
-		{"empty port", "", ":"},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			cfg := Config{Port: tt.port}
-			if got := cfg.Addr(); got != tt.want {
-				t.Errorf("Addr() = %q, want %q", got, tt.want)
-			}
-		})
-	}
-}
-
 // --- envOrDefault ---
 
 func TestEnvOrDefault(t *testing.T) {
@@ -329,7 +160,18 @@ func TestEnvBoolOrDefault(t *testing.T) {
 // --- LoadConfig() ---
 
 // loadConfigEnvKeys lists all env vars read by LoadConfig.
-var loadConfigEnvKeys = []string{"APP_ENV", "PORT", "READ_TIMEOUT_SECONDS", "ALLOWED_ORIGIN", "DEBUG"}
+var loadConfigEnvKeys = []string{
+	"APP_ENV",
+	"PORT",
+	"READ_TIMEOUT_SECONDS",
+	"ALLOWED_ORIGIN",
+	"DEBUG",
+	"DATABASE_URL",
+	"DB_MAX_OPEN_CONNS",
+	"DB_MAX_IDLE_CONNS",
+	"DB_CONN_MAX_IDLE_TIME_SECONDS",
+	"DB_CONN_MAX_LIFETIME_SECONDS",
+}
 
 // clearLoadConfigEnv unsets all env vars that LoadConfig reads and restores
 // them when the test finishes. This prevents godotenv state leakage between
@@ -439,6 +281,67 @@ func TestLoadConfig(t *testing.T) {
 		}
 	})
 
+	t.Run("rejects invalid DB numeric settings", func(t *testing.T) {
+		tests := []struct {
+			name    string
+			env     string
+			wantErr string
+		}{
+			{
+				name:    "invalid DB_MAX_OPEN_CONNS",
+				env:     "APP_ENV=dev\nDATABASE_URL=postgres://golist:secret@localhost:5432/golist\nDB_MAX_OPEN_CONNS=abc\n",
+				wantErr: "DB_MAX_OPEN_CONNS must be an integer",
+			},
+			{
+				name:    "invalid DB_MAX_IDLE_CONNS",
+				env:     "APP_ENV=dev\nDATABASE_URL=postgres://golist:secret@localhost:5432/golist\nDB_MAX_IDLE_CONNS=abc\n",
+				wantErr: "DB_MAX_IDLE_CONNS must be an integer",
+			},
+			{
+				name:    "invalid DB_CONN_MAX_IDLE_TIME_SECONDS",
+				env:     "APP_ENV=dev\nDATABASE_URL=postgres://golist:secret@localhost:5432/golist\nDB_CONN_MAX_IDLE_TIME_SECONDS=abc\n",
+				wantErr: "DB_CONN_MAX_IDLE_TIME_SECONDS must be an integer",
+			},
+			{
+				name:    "invalid DB_CONN_MAX_LIFETIME_SECONDS",
+				env:     "APP_ENV=dev\nDATABASE_URL=postgres://golist:secret@localhost:5432/golist\nDB_CONN_MAX_LIFETIME_SECONDS=abc\n",
+				wantErr: "DB_CONN_MAX_LIFETIME_SECONDS must be an integer",
+			},
+		}
+
+		for _, tt := range tests {
+			tt := tt
+			t.Run(tt.name, func(t *testing.T) {
+				clearLoadConfigEnv(t)
+				envFile := writeEnvironmentFile(t, tt.env)
+
+				_, err := LoadConfig(Options{Environment: EnvDevelopment, EnvFile: envFile})
+				if err == nil {
+					t.Fatal("LoadConfig() expected error, got nil")
+				}
+				if !strings.Contains(err.Error(), tt.wantErr) {
+					t.Errorf("error = %q, want %q", err, tt.wantErr)
+				}
+			})
+		}
+	})
+
+	t.Run("rejects DB_MAX_IDLE_CONNS greater than DB_MAX_OPEN_CONNS", func(t *testing.T) {
+		clearLoadConfigEnv(t)
+		envFile := writeEnvironmentFile(
+			t,
+			"APP_ENV=dev\nDATABASE_URL=postgres://golist:secret@localhost:5432/golist\nDB_MAX_OPEN_CONNS=5\nDB_MAX_IDLE_CONNS=6\n",
+		)
+
+		_, err := LoadConfig(Options{Environment: EnvDevelopment, EnvFile: envFile})
+		if err == nil {
+			t.Fatal("LoadConfig() expected error, got nil")
+		}
+		if !strings.Contains(err.Error(), "database max idle connections can't exceed max open connections") {
+			t.Errorf("error = %q, want max idle validation", err)
+		}
+	})
+
 	t.Run("loads config from env file", func(t *testing.T) {
 		clearLoadConfigEnv(t)
 		tmp := t.TempDir()
@@ -448,7 +351,7 @@ func TestLoadConfig(t *testing.T) {
 		}
 		defer os.Chdir(original)
 
-		envContent := "APP_ENV=prod\nPORT=9090\nREAD_TIMEOUT_SECONDS=10\nALLOWED_ORIGIN=https://example.com\nDEBUG=false\n"
+		envContent := "APP_ENV=prod\nPORT=9090\nREAD_TIMEOUT_SECONDS=10\nALLOWED_ORIGIN=https://example.com\nDEBUG=false\nDATABASE_URL=postgres://golist:secret@localhost:5432/golist\n"
 		if err := os.WriteFile(".env.prod", []byte(envContent), 0600); err != nil {
 			t.Fatalf("failed to write .env.prod: %v", err)
 		}
@@ -473,6 +376,18 @@ func TestLoadConfig(t *testing.T) {
 		if cfg.Debug {
 			t.Errorf("Debug = true, want false")
 		}
+		if cfg.Database.MaxOpenConns != 10 {
+			t.Errorf("Database.MaxOpenConns = %d, want 10", cfg.Database.MaxOpenConns)
+		}
+		if cfg.Database.MaxIdleConns != 5 {
+			t.Errorf("Database.MaxIdleConns = %d, want 5", cfg.Database.MaxIdleConns)
+		}
+		if cfg.Database.ConnMaxIdleTime != 5*time.Minute {
+			t.Errorf("Database.ConnMaxIdleTime = %v, want 5m", cfg.Database.ConnMaxIdleTime)
+		}
+		if cfg.Database.ConnMaxLifetime != 30*time.Minute {
+			t.Errorf("Database.ConnMaxLifetime = %v, want 30m", cfg.Database.ConnMaxLifetime)
+		}
 	})
 
 	t.Run("uses defaults for missing optional keys", func(t *testing.T) {
@@ -485,7 +400,7 @@ func TestLoadConfig(t *testing.T) {
 		defer os.Chdir(original)
 
 		// Only the required keys
-		envContent := "PORT=8080\nAPP_ENV=dev\n"
+		envContent := "PORT=8080\nAPP_ENV=dev\nDATABASE_URL=postgres://golist:secret@localhost:5432/golist\n"
 		if err := os.WriteFile(".env.dev", []byte(envContent), 0600); err != nil {
 			t.Fatalf("failed to write .env.dev: %v", err)
 		}
@@ -504,6 +419,27 @@ func TestLoadConfig(t *testing.T) {
 		// APP_ENV=dev => Debug defaults to true
 		if !cfg.Debug {
 			t.Errorf("Debug = false, want true for dev environment")
+		}
+	})
+
+	t.Run("uses local allowed origin default for test environment", func(t *testing.T) {
+		clearLoadConfigEnv(t)
+		envFile := writeEnvironmentFile(
+			t,
+			"APP_ENV=test\nPORT=8080\nDATABASE_URL=postgres://golist:secret@localhost:5432/golist\n",
+		)
+
+		cfg, err := LoadConfig(Options{Environment: EnvTest, EnvFile: envFile})
+		if err != nil {
+			t.Fatalf("LoadConfig() unexpected error: %v", err)
+		}
+
+		if cfg.AllowedOrigin != "http://localhost:5173" {
+			t.Errorf(
+				"AllowedOrigin = %q, want %q",
+				cfg.AllowedOrigin,
+				"http://localhost:5173",
+			)
 		}
 	})
 
@@ -532,6 +468,7 @@ func TestLoadConfig(t *testing.T) {
 		clearLoadConfigEnv(t)
 		t.Setenv("APP_ENV", "prod")
 		t.Setenv("ALLOWED_ORIGIN", "https://example.com")
+		t.Setenv("DATABASE_URL", "postgres://golist:secret@localhost:5432/golist")
 		envFile := filepath.Join(t.TempDir(), ".env.prod")
 		if err := os.WriteFile(envFile, []byte("APP_ENV=prod\n"), 0600); err != nil {
 			t.Fatalf("failed to write environment file: %v", err)

@@ -10,24 +10,12 @@ import (
 	"github.com/joho/godotenv"
 )
 
-type Config struct {
-	Environment   string
-	Port          string
-	AllowedOrigin string
-	ReadTimeout   time.Duration
-	Debug         bool
-}
-
 const (
 	EnvDevelopment = "dev"
 	EnvStaging     = "stag"
 	EnvProduction  = "prod"
 	EnvTest        = "test"
 )
-
-func (c Config) Addr() string {
-	return ":" + c.Port
-}
 
 func LoadConfig(opt Options) (Config, error) {
 	if opt.Environment == "" {
@@ -79,14 +67,38 @@ func LoadConfig(opt Options) (Config, error) {
 		return Config{}, err
 	}
 
+	dbURL := os.Getenv("DATABASE_URL")
+	dbMaxOpenConns, err := envInt("DB_MAX_OPEN_CONNS", 10)
+	if err != nil {
+		return Config{}, err
+	}
+	dbMaxIdleConns, err := envInt("DB_MAX_IDLE_CONNS", 5)
+	if err != nil {
+		return Config{}, err
+	}
+	dbConnMaxIdleTime, err := envTime("DB_CONN_MAX_IDLE_TIME_SECONDS", 300)
+	if err != nil {
+		return Config{}, err
+	}
+	dbConnMaxLifetime, err := envTime("DB_CONN_MAX_LIFETIME_SECONDS", 1800)
+	if err != nil {
+		return Config{}, err
+	}
+
 	cfg := Config{
 		Environment:   env,
 		Port:          envOrDefault("PORT", "8080"),
 		ReadTimeout:   readTimeout,
 		AllowedOrigin: envOrDefault("ALLOWED_ORIGIN", allowedOriginDefault),
 		Debug:         debug,
+		Database: DBConfig{
+			URL:             dbURL,
+			MaxOpenConns:    dbMaxOpenConns,
+			MaxIdleConns:    dbMaxIdleConns,
+			ConnMaxIdleTime: dbConnMaxIdleTime,
+			ConnMaxLifetime: dbConnMaxLifetime,
+		},
 	}
-
 	return cfg, cfg.validate()
 }
 
@@ -134,40 +146,4 @@ func envBool(key string, fallback bool) (bool, error) {
 	}
 
 	return boolValue, nil
-}
-
-func (c Config) validate() error {
-	if c.Port == "" {
-		return errors.New("port can't be empty")
-	}
-
-	port, err := strconv.Atoi(c.Port)
-	if err != nil || port < 1 || port > 65535 {
-		return fmt.Errorf("invalid port %q: expected a number between 1 and 65535", c.Port)
-	}
-
-	switch c.Environment {
-	case EnvDevelopment, EnvStaging, EnvProduction, EnvTest:
-	default:
-		return fmt.Errorf("invalid environment %q", c.Environment)
-	}
-
-	if c.ReadTimeout <= 0 {
-		return errors.New("read timeout must be greater than zero")
-	}
-
-	if c.AllowedOrigin == "" {
-		return errors.New("allowed origin is required")
-	}
-
-	if (c.Environment == EnvStaging || c.Environment == EnvProduction) &&
-		c.AllowedOrigin == "http://localhost:5173" {
-		return fmt.Errorf(
-			"allowed origin %q is invalid for environment %q",
-			c.AllowedOrigin,
-			c.Environment,
-		)
-	}
-
-	return nil
 }
