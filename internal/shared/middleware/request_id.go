@@ -13,11 +13,12 @@ import (
 type requestIDContextKey struct{}
 
 var requestIDKey = requestIDContextKey{}
+var readRandom = rand.Read
 
 func newRequestID() (string, error) {
 	b := make([]byte, 16)
 
-	if _, err := rand.Read(b); err != nil {
+	if _, err := readRandom(b); err != nil {
 		return "", err
 	}
 

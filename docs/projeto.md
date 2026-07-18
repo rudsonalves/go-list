@@ -32,28 +32,34 @@ Nem todas essas funcionalidades existirão ao mesmo tempo desde o começo. A apl
 
 ## Entidades Iniciais
 
-No início, o domínio da GoList é composto por três entidades principais.
+No início, o domínio da GoList é composto por quatro entidades principais.
 
 ![Entidades da GoList](images/entidades.png "height=30%")
 
 ```text
 User
- └── participa de uma ou mais listas
+ └── participa de uma ou mais listas por Membership
 
 ShoppingList
+ ├── relaciona usuários por Membership
  └── possui vários itens
 
 ShoppingItem
  └── representa um item da lista
+
+Membership
+ └── define o vínculo e o papel do usuário na lista
  ```
 
-A imagem acima resume a relação inicial entre essas entidades: usuários participam de listas, e listas possuem itens.
+A imagem acima resume a relação inicial entre essas entidades: usuários participam de listas por um relacionamento explícito, e listas possuem itens.
 
 Um **User** representa uma pessoa que utiliza a aplicação. Inicialmente, ele possui informações simples, como identificador, nome e email. Mais adiante, será associado a autenticação, sessões ou tokens.
 
-Uma **ShoppingList** representa uma lista de compras. Ela possui um nome, um dono e um conjunto de itens. Conforme o projeto evoluir, também poderá possuir membros, permissões e eventos associados.
+Uma **ShoppingList** representa uma lista de compras. Ela possui um nome e um conjunto de itens. O vínculo de dono e demais participantes é modelado pela entidade **Membership**, usando papéis como `owner`, `editor` e `viewer`.
 
 Um **ShoppingItem** representa um item dentro de uma lista. Ele possui descrição, quantidade e um estado indicando se já foi comprado. Em capítulos posteriores, poderá receber imagens e outros metadados.
+
+Uma **Membership** representa o relacionamento entre usuário e lista. Desde o início, essa entidade permite manter o owner da lista como regra de domínio e prepara a base para compartilhamento sem refatoração estrutural.
 
 ## Evolução do Domínio
 
@@ -85,7 +91,8 @@ As primeiras regras da GoList são simples:
 
 * um usuário deve possuir nome e email;
 * uma lista deve possuir nome;
-* uma lista deve pertencer a um usuário;
+* uma lista deve possuir ao menos um vínculo em Membership;
+* uma lista deve ter exatamente um vínculo com papel `owner`;
 * um item deve pertencer a uma lista;
 * um item deve possuir descrição;
 * a quantidade de um item deve ser maior que zero;
@@ -206,12 +213,13 @@ Os módulos principais serão definidos a partir das responsabilidades da aplica
 | Usuários         | `users`       | Cadastro, dados de perfil e operações relacionadas à conta do usuário.          |
 | Listas           | `lists`       | Criação, consulta, atualização e remoção de listas de compras.                  |
 | Itens            | `items`       | Inclusão, alteração, remoção e marcação de itens de uma lista.                  |
-| Compartilhamento | `sharing`     | Membros, convites e permissões por lista.                                       |
 | Anexos           | `attachments` | Upload, armazenamento e consulta de imagens de itens.                           |
 | Eventos          | `events`      | Registro e publicação de eventos internos da aplicação.                         |
 | Tempo real       | `realtime`    | Conexões Server-Sent Events e distribuição de eventos para clientes conectados. |
 
-Nem todos esses módulos existirão desde o início. Os primeiros capítulos trabalharão principalmente com usuários, listas e itens. Os demais módulos aparecerão conforme os recursos correspondentes forem estudados.
+Memberships e papéis pertencem inicialmente ao domínio de `lists`. Convites e outros fluxos de compartilhamento poderão justificar um módulo próprio apenas se adquirirem comportamento suficiente durante a evolução do projeto.
+
+Nem todos os módulos existirão desde o início. Os primeiros capítulos trabalharão principalmente com usuários, listas e itens. Os demais aparecerão conforme os recursos correspondentes forem estudados.
 
 Cada módulo poderá possuir suas próprias camadas internas:
 
@@ -262,8 +270,7 @@ Uma estrutura final esperada é:
 ```text
 golist/
 ├── cmd/
-│   └── golist/
-│       └── main.go
+│   └── main.go
 │
 ├── internal/
 │   ├── config/
@@ -293,12 +300,6 @@ golist/
 │       │   └── infrastructure/
 │       │
 │       ├── items/
-│       │   ├── transport/
-│       │   ├── application/
-│       │   ├── domain/
-│       │   └── infrastructure/
-│       │
-│       ├── sharing/
 │       │   ├── transport/
 │       │   ├── application/
 │       │   ├── domain/
@@ -427,5 +428,3 @@ Ao finalizar a tarefa:
 * registrar limitações e próximos passos quando a entrega for incremental.
 
 Como referência operacional para agentes, este repositório mantém um guia dedicado em `AGENTS.md`, alinhado a este documento e ao `README.md`.
-
-

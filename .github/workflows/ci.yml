@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: golist_test
+          POSTGRES_PASSWORD: golist_test
+          POSTGRES_DB: golist_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U golist_test -d golist_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      GOLIST_TEST_DATABASE_URL: postgres://golist_test:golist_test@127.0.0.1:5432/golist_test?sslmode=disable
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Verify formatting
+        run: test -z "$(gofmt -l .)"
+
+      - name: Run static analysis
+        run: go vet ./...
+
+      - name: Run unit and PostgreSQL integration tests
+        run: go test ./... -count=1

@@ -1,12 +1,12 @@
 # Proposta de Entidades - GoList
 
-Este documento consolida uma proposta inicial de modelagem de entidades da GoList, extraída de [projeto.md](projeto.md), para orientar as próximas implementações.
+Este documento consolida uma proposta inicial de modelagem de entidades da GoList, extraída de [Projeto.md](Projeto.md), para orientar as próximas implementações.
 
 ## Objetivo
 
 - registrar as entidades principais do domínio;
 - explicitar atributos e regras de validação iniciais;
-- antecipar entidades de evolução (compartilhamento, anexos, eventos e autenticação);
+- antecipar entidades de evolução (compartilhamento, anexos, eventos e autenticação), em linha com os módulos previstos no projeto;
 - servir de base para contratos de API, casos de uso e migrations.
 
 ## Escopo Inicial (MVP)
@@ -16,6 +16,7 @@ As entidades iniciais são:
 1. User
 2. ShoppingList
 3. ShoppingItem
+4. Membership
 
 ### 1) User
 
@@ -23,7 +24,7 @@ Representa uma pessoa usuária da aplicação.
 
 Atributos sugeridos:
 
-- id: identificador estável
+- id: identificador estável (UUID)
 - name: nome
 - email: email
 - created_at
@@ -45,8 +46,7 @@ Representa uma lista de compras.
 
 Atributos sugeridos:
 
-- id: identificador estável
-- owner_id: referência para User
+- id: identificador estável (UUID)
 - name: nome da lista
 - created_at
 - updated_at
@@ -54,11 +54,12 @@ Atributos sugeridos:
 Regras iniciais:
 
 - deve possuir name;
-- deve pertencer a um usuário (owner_id).
+- deve possuir ao menos um vínculo com usuário em Membership;
+- deve ter exatamente um vínculo com papel owner.
 
 Observações:
 
-- em etapas futuras, terá membros e permissões associadas.
+- compartilhamento e permissões evoluem sobre a mesma estrutura de Membership.
 
 ### 3) ShoppingItem
 
@@ -66,7 +67,7 @@ Representa um item dentro de uma lista.
 
 Atributos sugeridos:
 
-- id: identificador estável
+- id: identificador estável (UUID)
 - list_id: referência para ShoppingList
 - description: descrição do item
 - quantity: quantidade
@@ -86,37 +87,68 @@ Enum sugerido para status:
 - pending
 - purchased
 
+### 4) Membership
+
+Representa o relacionamento entre usuário e lista.
+
+Atributos sugeridos:
+
+- id: identificador estável (UUID)
+- list_id: referência para ShoppingList
+- user_id: referência para User
+- role: papel do usuário na lista
+- created_at
+
+Regras iniciais:
+
+- user e list devem existir;
+- um par (list_id, user_id) deve ser único;
+- role deve aceitar owner, editor ou viewer;
+- cada lista deve ter exatamente um owner.
+
 ## Relacionamentos
 
-- User (1) -> (N) ShoppingList
+- User (N) <-> (N) ShoppingList (via Membership)
 - ShoppingList (1) -> (N) ShoppingItem
-- User (N) <-> (N) ShoppingList (futuro: membros/compartilhamento)
+
+Observação:
+
+- o owner é representado como Membership com role = owner;
+- compartilhamento é evolução de regras/permissões, sem mudança estrutural do relacionamento base.
 
 Diagrama conceitual:
 
 ```text
 User
- ├── cria/possui listas (owner)
- └── participa de listas compartilhadas (futuro)
+ └── participa de listas via Membership
 
 ShoppingList
- ├── pertence a um owner (User)
+ ├── relaciona usuários via Membership
  ├── possui itens (ShoppingItem)
- └── possui membros/permissões (futuro)
+ └── define permissões por role (owner/editor/viewer)
 
 ShoppingItem
  ├── pertence a uma ShoppingList
  ├── pode ser marcado como comprado
  └── pode possuir anexos (futuro)
+
+Membership
+ ├── liga User a ShoppingList
+ └── define papel do participante na lista
 ```
 
-## Entidades de Evolução (Fase Posterior)
+## Entidades de Evolução e Aprofundamento
 
-Com base na evolução prevista no projeto, as próximas entidades candidatas são:
+Com base na evolução prevista no projeto, os próximos incrementos incluem entidades futuras e aprofundamento de entidades já presentes:
 
-### Membership (Sharing)
+### Membership (Lists, baseline)
 
 Relaciona usuários a listas compartilhadas e permite controlar papéis/permissões.
+
+Status no projeto:
+
+- entidade de baseline do domínio de listas, desde o início;
+- convites e regras de compartilhamento poderão permanecer em `lists` ou justificar outro módulo se adquirirem comportamento próprio.
 
 Atributos sugeridos:
 
@@ -151,9 +183,9 @@ Regras sugeridas:
 - restringir tipos de conteúdo permitidos;
 - validar tamanho máximo.
 
-### DomainEvent (Events)
+### Event (Events)
 
-Representa eventos relevantes para auditoria, integração e realtime (SSE).
+Representa eventos relevantes para auditoria, integração e distribuição em tempo real (SSE).
 
 Atributos sugeridos:
 
@@ -168,6 +200,10 @@ Regras sugeridas:
 
 - event_type deve ser conhecido pela aplicação;
 - payload deve respeitar schema mínimo por tipo de evento.
+
+Observação:
+
+- o módulo `realtime` é uma capacidade de entrega de eventos (SSE), não uma entidade própria de domínio.
 
 ### AuthSession / AuthToken / AuthRefreshToken (Auth)
 
@@ -205,13 +241,17 @@ Regras sugeridas:
 
 Quando o schema for criado em PostgreSQL, aplicar por migrations:
 
+- identificadores primários no formato UUID em todas as entidades;
 - chaves primárias em todas as entidades;
-- chaves estrangeiras para owner_id, list_id, item_id, user_id e session_id conforme relação;
+- chaves estrangeiras para list_id, item_id, user_id e session_id conforme relação;
 - constraints de não nulo para campos obrigatórios;
 - constraint de quantity > 0 em ShoppingItem;
 - constraint de status em ShoppingItem (pending|purchased);
+- constraint de role em Membership (owner|editor|viewer);
+- índice único para (list_id, user_id) em Membership;
+- constraint para garantir owner único por lista (ex.: índice único parcial para role = owner);
 - índice único para email de User;
-- índices em colunas de relacionamento (owner_id, list_id, user_id, item_id, session_id);
+- índices em colunas de relacionamento (list_id, user_id, item_id, session_id);
 - índice único para token_hash de refresh token;
 - auto-relacionamento opcional para rotação de refresh token (rotated_from_id -> auth_refresh_tokens.id).
 
@@ -219,16 +259,34 @@ Quando o schema for criado em PostgreSQL, aplicar por migrations:
 
 Itens a definir antes da modelagem física final:
 
-1. formato de identificadores (UUID, bigint ou outro);
-2. estratégia de soft delete (se houver);
-3. padronização de timezone para timestamps (recomendado UTC);
-4. nomenclatura final de tabelas e colunas no PostgreSQL;
-5. granularidade de permissões no compartilhamento.
+1. estratégia de soft delete (se houver);
+2. padronização de timezone para timestamps (recomendado UTC);
+3. nomenclatura final de tabelas e colunas no PostgreSQL;
+4. granularidade de permissões no compartilhamento.
+
+Decisão registrada:
+
+- formato de identificadores definido como UUID.
+
+## Mapeamento para Módulos do Projeto
+
+Relação entre entidades e módulos descritos em [Projeto.md](Projeto.md):
+
+- User -> users;
+- ShoppingList -> lists;
+- ShoppingItem -> items;
+- Membership -> lists (baseline do relacionamento user x lista);
+- ItemAttachment -> attachments;
+- Event -> events;
+- AuthSession/AuthRefreshToken -> auth;
+- realtime -> consumo/distribuição de Event via SSE (sem nova entidade base).
+
+Não há um módulo `sharing` definido antecipadamente. Esse limite só será criado se os fluxos de compartilhamento exigirem responsabilidade própria durante a evolução da aplicação.
 
 ## Próximo Passo Recomendado
 
 Produzir um documento de mapeamento entidade -> tabela SQL com DDL inicial e plano de versionamento de migrations para:
 
-1. baseline de users, shopping_lists e shopping_items;
+1. baseline de users, shopping_lists, shopping_items e memberships;
 2. índices e constraints mínimos;
-3. roadmap de migrations para sharing, attachments e events.
+3. roadmap de migrations para attachments e events, além de eventuais evoluções das regras de compartilhamento em `lists`.

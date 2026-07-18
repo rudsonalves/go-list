@@ -7,9 +7,12 @@ func CORS(allowedOrigin string) Middleware {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			origin := r.Header.Get("Origin")
 
+			if origin != "" {
+				w.Header().Add("Vary", "Origin")
+			}
+
 			if origin == allowedOrigin {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
-				w.Header().Add("Vary", "Origin")
 			}
 
 			w.Header().Set(
