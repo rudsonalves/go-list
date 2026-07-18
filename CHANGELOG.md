@@ -1,6 +1,295 @@
 # Changelog
 
-Segue o texto do commit no formato de changelog adotado no projeto:
+## 2026/07/18 - vol-02/cap10e
+
+This update introduces the initial item persistence layer, expands list membership support, and adds comprehensive automated testing for the SQL repositories and HTTP infrastructure.
+
+The change also establishes a GitHub Actions continuous integration workflow backed by PostgreSQL 17, ensuring that formatting, static analysis, unit tests, and database integration tests are verified on every push and pull request.
+
+### Continuous integration
+
+1. **`.github/workflows/ci.yml`**
+
+   * Added a GitHub Actions workflow triggered by pushes and pull requests.
+   * Configured a PostgreSQL 17 Alpine service with dedicated test credentials and health checks.
+   * Exposed the test database through the `GOLIST_TEST_DATABASE_URL` environment variable.
+   * Configured the workflow to use the Go version declared in `go.mod`.
+   * Enabled Go module caching through `actions/setup-go`.
+   * Added validation steps for:
+
+     * source formatting with `gofmt`;
+     * static analysis with `go vet`;
+     * unit and PostgreSQL integration tests with `go test ./... -count=1`.
+   * Restricted workflow permissions to read-only repository contents.
+   * Added a ten-minute timeout to prevent stalled CI executions.
+
+### Item domain and persistence
+
+2. **`internal/items/domain/errors.go`**
+
+   * Added the `ErrItemNotFound` domain error.
+   * Established a domain-level error that repository implementations can return when an item does not exist.
+
+3. **`internal/items/domain/item.go`**
+
+   * Added the `ShoppingItem` domain entity.
+   * Defined UUID identifiers for the item and its parent shopping list.
+   * Added description, quantity, status, creation timestamp, and update timestamp fields.
+   * Added the `ItemStatus` type.
+   * Defined the supported `pending` and `purchased` item states.
+
+4. **`internal/items/domain/repository.go`**
+
+   * Added the `ItemRepository` contract.
+   * Defined repository operations for:
+
+     * creating an item;
+     * listing items belonging to a shopping list;
+     * updating item data and status;
+     * deleting an item.
+   * Used `context.Context` and UUID identifiers throughout the persistence interface.
+
+5. **`internal/items/infrastructure/sql_repository.go`**
+
+   * Added the PostgreSQL-backed `SQLItemRepository`.
+   * Added a constructor receiving the shared `*sql.DB` connection.
+   * Added a compile-time assertion that the SQL repository implements `domain.ItemRepository`.
+   * Implemented item creation with:
+
+     * generated UUIDs;
+     * default quantity of one;
+     * default `pending` status;
+     * database-provided status and timestamps.
+   * Implemented ordered item listing by shopping list.
+   * Added row scanning and iteration error handling for list queries.
+   * Implemented item updates for description, quantity, status, and `updated_at`.
+   * Implemented item deletion with affected-row verification.
+   * Mapped `sql.ErrNoRows` to `domain.ErrItemNotFound`.
+   * Added contextual wrapping to database errors while preserving their original causes.
+
+6. **`internal/items/infrastructure/sql_repository_test.go`**
+
+   * Added SQL mock tests for all item repository operations.
+   * Verified successful item creation, generated identifiers, default values, and returned timestamps.
+   * Verified item listing order and empty result behavior.
+   * Covered query, row scan, and row iteration failures.
+   * Verified successful item updates and returned persisted values.
+   * Verified missing-item translation during updates.
+   * Covered successful deletion, missing items, execution failures, and affected-row inspection failures.
+   * Added direct tests for item error translation.
+   * Added reusable SQL query constants, mock repository setup, row builders, and wrapped-error assertions.
+
+### List memberships and domain timestamps
+
+7. **`internal/lists/domain/errors.go`**
+
+   * Added the `ErrMembershipNotFound` domain error.
+   * Preserved the existing `ErrListNotFound` error.
+
+8. **`internal/lists/domain/list.go`**
+
+   * Replaced integer list timestamps with `time.Time`.
+   * Removed JSON serialization tags from the domain entity.
+   * Kept the list domain model focused on persistence-independent business data.
+
+9. **`internal/lists/domain/membership.go`**
+
+   * Added the `Membership` domain entity.
+   * Added identifiers for the membership, shopping list, and user.
+   * Added the membership creation timestamp.
+   * Added the `MembershipRole` type.
+   * Defined the supported `owner`, `editor`, and `viewer` roles.
+
+10. **`internal/lists/domain/repository.go`**
+
+    * Added the `MembershipRepository` contract.
+    * Added membership lookup by shopping-list ID and user ID.
+
+11. **`internal/lists/infrastructure/sql_repository.go`**
+
+    * Expanded list lookup error handling with contextual information containing the list identifier.
+    * Added the PostgreSQL-backed `SQLMembershipRepository`.
+    * Added a constructor receiving the shared database connection.
+    * Added a compile-time assertion that the implementation satisfies `domain.MembershipRepository`.
+    * Implemented membership lookup by list and user.
+    * Added scanning for membership identifiers, role, and creation timestamp.
+    * Translated `sql.ErrNoRows` into `domain.ErrMembershipNotFound`.
+    * Wrapped lookup and scan failures with the affected list and user identifiers.
+
+12. **`internal/lists/infrastructure/sql_repository_test.go`**
+
+    * Updated list repository tests to use `time.Time` timestamps instead of Unix integer values.
+    * Updated list creation and lookup assertions to compare timestamp values with `Time.Equal`.
+    * Added membership repository tests covering:
+
+      * successful membership retrieval;
+      * owner-role mapping;
+      * missing-membership domain errors;
+      * wrapped database access failures;
+      * wrapped row scanning failures.
+    * Verified that unexpected database errors are not incorrectly translated into missing-membership errors.
+
+### PostgreSQL integration coverage
+
+13. **`internal/integration/sql_repositories_test.go`**
+
+    * Added end-to-end integration tests for the user, list, membership, and item SQL repositories.
+    * Added a complete persistence flow covering:
+
+      * user creation;
+      * shopping-list creation;
+      * automatic owner-membership creation;
+      * owner-role lookup;
+      * item creation and listing;
+      * item status updates;
+      * item deletion;
+      * not-found behavior across repositories.
+    * Added a transaction rollback test ensuring that a shopping list is not persisted when owner-membership creation fails.
+    * Added PostgreSQL constraint tests for:
+
+      * blank user names;
+      * blank user emails;
+      * duplicate user emails;
+      * blank shopping-list names;
+      * missing membership references;
+      * invalid membership roles;
+      * duplicate memberships;
+      * multiple owners for the same list;
+      * missing item list references;
+      * blank item descriptions;
+      * non-positive item quantities;
+      * invalid item statuses.
+    * Verified PostgreSQL error codes and constraint names through `pgconn.PgError`.
+    * Added a cascade deletion test confirming that removing a shopping list deletes its memberships and items while preserving its users.
+    * Added isolated test schemas generated for each test execution.
+    * Restricted each integration-test database handle to a single connection so the configured `search_path` remains consistent.
+    * Added automatic migration discovery and ordered application of all `*.up.sql` files.
+    * Added cleanup routines to remove isolated schemas and close database connections.
+    * Configured integration tests to skip when `GOLIST_TEST_DATABASE_URL` is not available.
+    * Added reusable helpers for fixtures, domain-error checks, PostgreSQL constraint assertions, and row-count validation.
+
+### HTTP and middleware test coverage
+
+14. **`cmd/handlers_test.go`**
+
+    * Added table-driven tests for all current user, list, and item placeholder handlers.
+    * Verified that each handler writes its expected response body without returning an error.
+    * Added a custom failing `http.ResponseWriter`.
+    * Covered response-write failures that simulate disconnected clients.
+    * Verified the current handler behavior of logging or absorbing write failures while returning `nil`.
+
+15. **`internal/shared/http/response/response_test.go`**
+
+    * Added a failing response writer for JSON error-response tests.
+    * Added coverage for failures occurring while writing an HTTP error response.
+    * Verified that the expected status code and `application/json` content type are still configured before the write failure occurs.
+
+16. **`internal/shared/middleware/request_id.go`**
+
+    * Introduced the replaceable `readRandom` function variable.
+    * Preserved `crypto/rand.Read` as the production implementation.
+    * Made request-ID generation failures deterministic and testable without changing runtime behavior.
+
+17. **`internal/shared/middleware/request_id_test.go`**
+
+    * Added coverage for failures from the cryptographic random source.
+    * Verified that failed request-ID generation returns an empty identifier and preserves the original error.
+    * Added middleware-level coverage for request-ID generation failures.
+    * Verified that the next handler is not called after generation failure.
+    * Verified that the middleware returns an internal-server-error response without an `X-Request-ID` header.
+    * Verified that the failure response uses the JSON content type.
+    * Restored the original random source after each test to avoid cross-test state contamination.
+
+### User domain cleanup
+
+18. **`internal/users/domain/user.go`**
+
+    * Removed JSON serialization tags from the `User` domain entity.
+    * Kept transport serialization concerns separate from the core user model.
+    * Preserved UUID identifiers and `time.Time` creation and update timestamps.
+
+### Conclusion
+
+This change establishes the item domain and its PostgreSQL repository, introduces list membership retrieval, and aligns persisted domain timestamps with Go’s `time.Time` type.
+
+The project now has broader unit and integration coverage for repositories, database constraints, transaction rollback, cascade behavior, handlers, response failures, and middleware error paths.
+
+A PostgreSQL-backed CI pipeline now validates formatting, static analysis, and the complete automated test suite on every push and pull request.
+
+
+## 2026/07/18 - vol-02/cap10d
+
+This commit consolidates the repository abstraction for the shopping list domain by introducing the `ListRepository` interface and refactoring the SQL implementation to follow it. The infrastructure layer now exposes an explicit SQL repository, improving the separation between the domain and persistence concerns.
+
+In addition, support for retrieving shopping lists by identifier was implemented, including proper translation of persistence errors into domain errors. The test suite was expanded to validate successful retrieval, missing resources, and unexpected database failures.
+
+### 1. Introduced the repository contract
+
+The shopping list domain now defines the `ListRepository` interface, exposing the operations required by the application independently of the persistence mechanism.
+
+**Highlights**
+
+* Added `ListRepository` interface.
+* Declared `Create()` operation.
+* Declared `FindByID()` operation.
+* Improved separation between the domain and infrastructure layers.
+
+### 2. Added domain-specific errors
+
+A dedicated domain error was introduced to represent missing shopping lists without exposing database implementation details.
+
+**Highlights**
+
+* Added `ErrListNotFound`.
+* Standardized the domain representation of missing resources.
+
+### 3. Refactored the SQL repository
+
+The previous `ListStore` implementation was renamed and adapted to explicitly represent a SQL-backed repository.
+
+**Highlights**
+
+* Renamed `ListStore` to `SQLListRepository`.
+* Added `NewSQLListRepository()` constructor.
+* Added compile-time interface assertion.
+* Improved naming consistency with the repository abstraction.
+
+### 4. Implemented list retrieval by identifier
+
+The SQL repository now supports loading shopping lists directly from the database by their identifier.
+
+**Highlights**
+
+* Implemented `FindByID()`.
+* Added SQL query for loading shopping lists.
+* Returned populated `ShoppingList` entities.
+
+### 5. Added persistence error translation
+
+Database-specific errors are now converted into domain-level errors before being returned to callers.
+
+**Highlights**
+
+* Added `translateListError()`.
+* Mapped `sql.ErrNoRows` to `domain.ErrListNotFound`.
+* Wrapped unexpected database failures with contextual information.
+
+### 6. Expanded repository tests
+
+The repository test suite was updated to cover the new functionality and the repository refactoring.
+
+**Highlights**
+
+* Renamed repository tests to match the new implementation.
+* Updated all existing tests to use `SQLListRepository`.
+* Added successful `FindByID()` test.
+* Added missing-list test validating `ErrListNotFound`.
+* Added unexpected database error test validating wrapped errors.
+
+### Conclusion
+
+This commit establishes a clean repository abstraction for shopping lists, aligns the SQL implementation with the domain contract, introduces consistent domain error handling, and expands test coverage for retrieval operations and persistence error translation.
+
 
 ## 2026/07/17 - vol-02/cap10c
 
