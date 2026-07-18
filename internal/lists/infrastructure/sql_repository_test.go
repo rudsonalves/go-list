@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
@@ -17,6 +18,8 @@ func TestListStoreCreate(t *testing.T) {
 	const (
 		name = "Groceries"
 	)
+	createdAt := time.Unix(10, 0).UTC()
+	updatedAt := time.Unix(20, 0).UTC()
 
 	insertListQuery := regexp.QuoteMeta(`
 		INSERT INTO shopping_lists (id, name)
@@ -46,7 +49,7 @@ func TestListStoreCreate(t *testing.T) {
 		mock.ExpectBegin()
 		mock.ExpectQuery(insertListQuery).
 			WithArgs(sqlmock.AnyArg(), name).
-			WillReturnRows(sqlmock.NewRows([]string{"created_at", "updated_at"}).AddRow(int64(10), int64(20)))
+			WillReturnRows(sqlmock.NewRows([]string{"created_at", "updated_at"}).AddRow(createdAt, updatedAt))
 		mock.ExpectExec(insertOwnerQuery).
 			WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), ownerID).
 			WillReturnResult(sqlmock.NewResult(0, 1))
@@ -63,11 +66,11 @@ func TestListStoreCreate(t *testing.T) {
 		if list.Name != name {
 			t.Fatalf("list.Name = %q, want %q", list.Name, name)
 		}
-		if list.CreatedAt != 10 {
-			t.Fatalf("list.CreatedAt = %d, want 10", list.CreatedAt)
+		if !list.CreatedAt.Equal(createdAt) {
+			t.Fatalf("list.CreatedAt = %v, want %v", list.CreatedAt, createdAt)
 		}
-		if list.UpdatedAt != 20 {
-			t.Fatalf("list.UpdatedAt = %d, want 20", list.UpdatedAt)
+		if !list.UpdatedAt.Equal(updatedAt) {
+			t.Fatalf("list.UpdatedAt = %v, want %v", list.UpdatedAt, updatedAt)
 		}
 
 		if err := mock.ExpectationsWereMet(); err != nil {
@@ -145,7 +148,7 @@ func TestListStoreCreate(t *testing.T) {
 		mock.ExpectBegin()
 		mock.ExpectQuery(insertListQuery).
 			WithArgs(sqlmock.AnyArg(), name).
-			WillReturnRows(sqlmock.NewRows([]string{"created_at", "updated_at"}).AddRow(int64(1), int64(2)))
+			WillReturnRows(sqlmock.NewRows([]string{"created_at", "updated_at"}).AddRow(createdAt, updatedAt))
 		mock.ExpectExec(insertOwnerQuery).
 			WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), ownerID).
 			WillReturnError(errors.New("insert owner failed"))
@@ -177,7 +180,7 @@ func TestListStoreCreate(t *testing.T) {
 		mock.ExpectBegin()
 		mock.ExpectQuery(insertListQuery).
 			WithArgs(sqlmock.AnyArg(), name).
-			WillReturnRows(sqlmock.NewRows([]string{"created_at", "updated_at"}).AddRow(int64(1), int64(2)))
+			WillReturnRows(sqlmock.NewRows([]string{"created_at", "updated_at"}).AddRow(createdAt, updatedAt))
 		mock.ExpectExec(insertOwnerQuery).
 			WithArgs(sqlmock.AnyArg(), sqlmock.AnyArg(), ownerID).
 			WillReturnResult(sqlmock.NewResult(0, 1))
@@ -198,6 +201,8 @@ func TestListStoreCreate(t *testing.T) {
 }
 
 func TestListStoreFindByID(t *testing.T) {
+	createdAt := time.Unix(10, 0).UTC()
+	updatedAt := time.Unix(20, 0).UTC()
 	findListByIDQuery := regexp.QuoteMeta(`
 		SELECT id, name, created_at, updated_at
 		FROM shopping_lists
@@ -219,7 +224,7 @@ func TestListStoreFindByID(t *testing.T) {
 			WithArgs(id).
 			WillReturnRows(
 				sqlmock.NewRows([]string{"id", "name", "created_at", "updated_at"}).
-					AddRow(id, "Groceries", int64(10), int64(20)),
+					AddRow(id, "Groceries", createdAt, updatedAt),
 			)
 
 		list, err := store.FindByID(context.Background(), id)
@@ -227,7 +232,7 @@ func TestListStoreFindByID(t *testing.T) {
 			t.Fatalf("FindByID() unexpected error: %v", err)
 		}
 
-		if list.ID != id || list.Name != "Groceries" || list.CreatedAt != 10 || list.UpdatedAt != 20 {
+		if list.ID != id || list.Name != "Groceries" || !list.CreatedAt.Equal(createdAt) || !list.UpdatedAt.Equal(updatedAt) {
 			t.Fatalf("FindByID() list = %#v", list)
 		}
 
@@ -282,6 +287,121 @@ func TestListStoreFindByID(t *testing.T) {
 		}
 		if got := err.Error(); !strings.Contains(got, "access lists: connection dropped") {
 			t.Fatalf("error = %q, want wrapped access error", got)
+		}
+
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("unmet sqlmock expectations: %v", err)
+		}
+	})
+}
+
+func TestSQLMembershipRepositoryFind(t *testing.T) {
+	listID := uuid.MustParse("95172a21-ff65-4da9-9872-8e769edb6358")
+	userID := uuid.MustParse("32257be3-ddd0-4f3d-8699-ebdc55b16c3c")
+	membershipID := uuid.MustParse("d22ef6ef-ccea-4a51-9d42-a0c8197bef7f")
+	createdAt := time.Unix(30, 0).UTC()
+	findMembershipQuery := regexp.QuoteMeta(`
+		SELECT id, list_id, user_id, role, created_at
+		FROM memberships
+		WHERE list_id = $1 AND user_id = $2
+	`)
+
+	t.Run("finds membership", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatalf("sqlmock.New() unexpected error: %v", err)
+		}
+		defer db.Close()
+
+		repository := NewSQLMembershipRepository(db)
+		mock.ExpectQuery(findMembershipQuery).
+			WithArgs(listID, userID).
+			WillReturnRows(sqlmock.NewRows(
+				[]string{"id", "list_id", "user_id", "role", "created_at"},
+			).AddRow(membershipID, listID, userID, domain.RoleOwner, createdAt))
+
+		membership, err := repository.Find(context.Background(), listID, userID)
+		if err != nil {
+			t.Fatalf("Find() unexpected error: %v", err)
+		}
+		if membership.ID != membershipID ||
+			membership.ListID != listID ||
+			membership.UserID != userID ||
+			membership.Role != domain.RoleOwner ||
+			!membership.CreatedAt.Equal(createdAt) {
+			t.Fatalf("Find() membership = %#v", membership)
+		}
+
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("unmet sqlmock expectations: %v", err)
+		}
+	})
+
+	t.Run("returns domain error when membership is not found", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatalf("sqlmock.New() unexpected error: %v", err)
+		}
+		defer db.Close()
+
+		repository := NewSQLMembershipRepository(db)
+		mock.ExpectQuery(findMembershipQuery).
+			WithArgs(listID, userID).
+			WillReturnError(sql.ErrNoRows)
+
+		_, err = repository.Find(context.Background(), listID, userID)
+		if !errors.Is(err, domain.ErrMembershipNotFound) {
+			t.Fatalf("Find() error = %v, want %v", err, domain.ErrMembershipNotFound)
+		}
+
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("unmet sqlmock expectations: %v", err)
+		}
+	})
+
+	t.Run("wraps database access error", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatalf("sqlmock.New() unexpected error: %v", err)
+		}
+		defer db.Close()
+
+		repository := NewSQLMembershipRepository(db)
+		dbErr := errors.New("connection dropped")
+		mock.ExpectQuery(findMembershipQuery).
+			WithArgs(listID, userID).
+			WillReturnError(dbErr)
+
+		_, err = repository.Find(context.Background(), listID, userID)
+		if !errors.Is(err, dbErr) {
+			t.Fatalf("Find() error = %v, want wrapped %v", err, dbErr)
+		}
+		if errors.Is(err, domain.ErrMembershipNotFound) {
+			t.Fatalf("Find() error = %v, should not map to ErrMembershipNotFound", err)
+		}
+
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("unmet sqlmock expectations: %v", err)
+		}
+	})
+
+	t.Run("wraps row scan error", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatalf("sqlmock.New() unexpected error: %v", err)
+		}
+		defer db.Close()
+
+		repository := NewSQLMembershipRepository(db)
+		mock.ExpectQuery(findMembershipQuery).
+			WithArgs(listID, userID).
+			WillReturnRows(sqlmock.NewRows(
+				[]string{"id", "list_id", "user_id", "role", "created_at"},
+			).AddRow("invalid UUID", listID, userID, domain.RoleOwner, createdAt))
+
+		_, err = repository.Find(context.Background(), listID, userID)
+		if err == nil || !strings.Contains(err.Error(), "find membership") {
+			t.Fatalf("Find() error = %v, want wrapped scan error", err)
 		}
 
 		if err := mock.ExpectationsWereMet(); err != nil {

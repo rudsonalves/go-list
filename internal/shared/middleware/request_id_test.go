@@ -2,6 +2,8 @@ package middleware
 
 import (
 	"encoding/hex"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -18,6 +20,23 @@ func TestNewRequestID(t *testing.T) {
 	}
 	if _, err := hex.DecodeString(requestID); err != nil {
 		t.Errorf("request ID %q is not hexadecimal: %v", requestID, err)
+	}
+}
+
+func TestNewRequestIDReturnsRandomSourceError(t *testing.T) {
+	wantErr := errors.New("random source unavailable")
+	previous := readRandom
+	readRandom = func([]byte) (int, error) {
+		return 0, wantErr
+	}
+	t.Cleanup(func() { readRandom = previous })
+
+	requestID, err := newRequestID()
+	if requestID != "" {
+		t.Errorf("newRequestID() ID = %q, want empty", requestID)
+	}
+	if !errors.Is(err, wantErr) {
+		t.Fatalf("newRequestID() error = %v, want %v", err, wantErr)
 	}
 }
 
@@ -80,5 +99,35 @@ func TestRequestIDGeneratesMissingID(t *testing.T) {
 	}
 	if _, err := hex.DecodeString(responseID); err != nil {
 		t.Errorf("generated request ID %q is not hexadecimal: %v", responseID, err)
+	}
+}
+
+func TestRequestIDHandlesGenerationFailure(t *testing.T) {
+	previous := readRandom
+	readRandom = func([]byte) (int, error) {
+		return 0, io.ErrUnexpectedEOF
+	}
+	t.Cleanup(func() { readRandom = previous })
+
+	nextCalled := false
+	next := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		nextCalled = true
+	})
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(http.MethodGet, "/", nil)
+
+	RequestID(next).ServeHTTP(recorder, request)
+
+	if nextCalled {
+		t.Error("next handler was called after request ID generation failure")
+	}
+	if recorder.Code != http.StatusInternalServerError {
+		t.Errorf("status = %d, want %d", recorder.Code, http.StatusInternalServerError)
+	}
+	if got := recorder.Header().Get("X-Request-ID"); got != "" {
+		t.Errorf("X-Request-ID = %q, want empty", got)
+	}
+	if got := recorder.Header().Get("Content-Type"); got != "application/json" {
+		t.Errorf("Content-Type = %q, want application/json", got)
 	}
 }

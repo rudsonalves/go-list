@@ -2,6 +2,7 @@ package httpresponse
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -46,6 +47,48 @@ func TestWriteError(t *testing.T) {
 	}
 	if len(got.Error.Details) != 1 || got.Error.Details[0] != details[0] {
 		t.Errorf("error.details = %#v, want %#v", got.Error.Details, details)
+	}
+}
+
+type failingResponseWriter struct {
+	header http.Header
+	status int
+	err    error
+}
+
+func (w *failingResponseWriter) Header() http.Header {
+	return w.header
+}
+
+func (w *failingResponseWriter) WriteHeader(status int) {
+	w.status = status
+}
+
+func (w *failingResponseWriter) Write([]byte) (int, error) {
+	return 0, w.err
+}
+
+func TestWriteErrorHandlesResponseWriteFailure(t *testing.T) {
+	wantErr := errors.New("client disconnected")
+	writer := &failingResponseWriter{
+		header: make(http.Header),
+		err:    wantErr,
+	}
+
+	WriteError(
+		writer,
+		http.StatusInternalServerError,
+		"INTERNAL_ERROR",
+		"Erro interno do servidor.",
+		"request-123",
+		nil,
+	)
+
+	if writer.status != http.StatusInternalServerError {
+		t.Errorf("status = %d, want %d", writer.status, http.StatusInternalServerError)
+	}
+	if got := writer.header.Get("Content-Type"); got != "application/json" {
+		t.Errorf("Content-Type = %q, want application/json", got)
 	}
 }
 

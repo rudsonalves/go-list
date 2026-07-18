@@ -5,5 +5,6 @@ import (
 )
 
 var (
-	ErrListNotFound = errors.New("list not found")
+	ErrListNotFound       = errors.New("list not found")
+	ErrMembershipNotFound = errors.New("membership not found")
 )

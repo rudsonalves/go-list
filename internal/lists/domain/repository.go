@@ -18,3 +18,11 @@ type ListRepository interface {
 		id uuid.UUID,
 	) (ShoppingList, error)
 }
+
+type MembershipRepository interface {
+	Find(
+		ctx context.Context,
+		listID uuid.UUID,
+		userID uuid.UUID,
+	) (Membership, error)
+}
