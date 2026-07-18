@@ -3,17 +3,24 @@ package infrastructure
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
 	"github.com/rudsonalves/go-list/internal/lists/domain"
 )
 
-type ListStore struct {
+type SQLListRepository struct {
 	db *sql.DB
 }
 
-func (s *ListStore) Create(
+var _ domain.ListRepository = (*SQLListRepository)(nil)
+
+func NewSQLListRepository(db *sql.DB) *SQLListRepository {
+	return &SQLListRepository{db: db}
+}
+
+func (s *SQLListRepository) Create(
 	ctx context.Context,
 	ownerID uuid.UUID,
 	name string,
@@ -86,4 +93,36 @@ func (s *ListStore) Create(
 	}
 
 	return list, nil
+}
+
+func (s *SQLListRepository) FindByID(
+	ctx context.Context,
+	id uuid.UUID,
+) (domain.ShoppingList, error) {
+	const query = `
+		SELECT id, name, created_at, updated_at
+		FROM shopping_lists
+		WHERE id = $1
+	`
+
+	var list domain.ShoppingList
+	err := s.db.QueryRowContext(ctx, query, id).Scan(
+		&list.ID,
+		&list.Name,
+		&list.CreatedAt,
+		&list.UpdatedAt,
+	)
+	if err != nil {
+		return domain.ShoppingList{}, translateListError(err)
+	}
+
+	return list, nil
+}
+
+func translateListError(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.ErrListNotFound
+	}
+
+	return fmt.Errorf("access lists: %w", err)
 }

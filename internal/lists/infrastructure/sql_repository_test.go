@@ -2,6 +2,7 @@ package infrastructure
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"regexp"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	sqlmock "github.com/DATA-DOG/go-sqlmock"
 	"github.com/google/uuid"
+	"github.com/rudsonalves/go-list/internal/lists/domain"
 )
 
 func TestListStoreCreate(t *testing.T) {
@@ -38,7 +40,7 @@ func TestListStoreCreate(t *testing.T) {
 		}
 		defer db.Close()
 
-		store := &ListStore{db: db}
+		store := &SQLListRepository{db: db}
 		ownerID := uuid.New()
 
 		mock.ExpectBegin()
@@ -80,7 +82,7 @@ func TestListStoreCreate(t *testing.T) {
 		}
 		defer db.Close()
 
-		store := &ListStore{db: db}
+		store := &SQLListRepository{db: db}
 		ownerID := uuid.New()
 
 		mock.ExpectBegin().WillReturnError(errors.New("begin failed"))
@@ -108,7 +110,7 @@ func TestListStoreCreate(t *testing.T) {
 		}
 		defer db.Close()
 
-		store := &ListStore{db: db}
+		store := &SQLListRepository{db: db}
 		ownerID := uuid.New()
 
 		mock.ExpectBegin()
@@ -137,7 +139,7 @@ func TestListStoreCreate(t *testing.T) {
 		}
 		defer db.Close()
 
-		store := &ListStore{db: db}
+		store := &SQLListRepository{db: db}
 		ownerID := uuid.New()
 
 		mock.ExpectBegin()
@@ -169,7 +171,7 @@ func TestListStoreCreate(t *testing.T) {
 		}
 		defer db.Close()
 
-		store := &ListStore{db: db}
+		store := &SQLListRepository{db: db}
 		ownerID := uuid.New()
 
 		mock.ExpectBegin()
@@ -187,6 +189,99 @@ func TestListStoreCreate(t *testing.T) {
 		}
 		if got := err.Error(); !strings.Contains(got, "commit list creation: commit failed") {
 			t.Fatalf("error = %q, want wrapped commit error", got)
+		}
+
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("unmet sqlmock expectations: %v", err)
+		}
+	})
+}
+
+func TestListStoreFindByID(t *testing.T) {
+	findListByIDQuery := regexp.QuoteMeta(`
+		SELECT id, name, created_at, updated_at
+		FROM shopping_lists
+		WHERE id = $1
+	`)
+
+	id := uuid.MustParse("a63c2eb5-667c-43b1-a59d-f00f7302c399")
+
+	t.Run("finds list successfully", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatalf("sqlmock.New() unexpected error: %v", err)
+		}
+		defer db.Close()
+
+		store := &SQLListRepository{db: db}
+
+		mock.ExpectQuery(findListByIDQuery).
+			WithArgs(id).
+			WillReturnRows(
+				sqlmock.NewRows([]string{"id", "name", "created_at", "updated_at"}).
+					AddRow(id, "Groceries", int64(10), int64(20)),
+			)
+
+		list, err := store.FindByID(context.Background(), id)
+		if err != nil {
+			t.Fatalf("FindByID() unexpected error: %v", err)
+		}
+
+		if list.ID != id || list.Name != "Groceries" || list.CreatedAt != 10 || list.UpdatedAt != 20 {
+			t.Fatalf("FindByID() list = %#v", list)
+		}
+
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("unmet sqlmock expectations: %v", err)
+		}
+	})
+
+	t.Run("returns domain error when list is not found", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatalf("sqlmock.New() unexpected error: %v", err)
+		}
+		defer db.Close()
+
+		store := &SQLListRepository{db: db}
+
+		mock.ExpectQuery(findListByIDQuery).
+			WithArgs(id).
+			WillReturnError(sql.ErrNoRows)
+
+		_, err = store.FindByID(context.Background(), id)
+		if !errors.Is(err, domain.ErrListNotFound) {
+			t.Fatalf("FindByID() error = %v, want %v", err, domain.ErrListNotFound)
+		}
+
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("unmet sqlmock expectations: %v", err)
+		}
+	})
+
+	t.Run("wraps database access error", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatalf("sqlmock.New() unexpected error: %v", err)
+		}
+		defer db.Close()
+
+		store := &SQLListRepository{db: db}
+
+		dbErr := errors.New("connection dropped")
+		mock.ExpectQuery(findListByIDQuery).
+			WithArgs(id).
+			WillReturnError(dbErr)
+
+		_, err = store.FindByID(context.Background(), id)
+		if err == nil {
+			t.Fatal("FindByID() expected error, got nil")
+		}
+		if errors.Is(err, domain.ErrListNotFound) {
+			t.Fatalf("FindByID() error = %v, should not map to domain.ErrListNotFound", err)
+		}
+		if got := err.Error(); !strings.Contains(got, "access lists: connection dropped") {
+			t.Fatalf("error = %q, want wrapped access error", got)
 		}
 
 		if err := mock.ExpectationsWereMet(); err != nil {
