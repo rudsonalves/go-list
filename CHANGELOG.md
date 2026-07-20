@@ -1,5 +1,95 @@
 # Changelog
 
+## 2026/07/20 - vol-02/cap11c
+
+Implemented the session-based authentication foundation for GoList, covering the application, domain, infrastructure, and HTTP transport layers.
+
+The change introduces secure session token generation, persistent session storage, session validation and revocation, cookie management, and middleware for authenticating requests through an HTTP-only session cookie.
+
+1. **internal/auth/application/session_service.go**
+
+   * Added the `SessionService` application service to coordinate session authentication operations.
+   * Introduced the `CredentialAuthenticator` interface to decouple credential validation from session management.
+   * Added the login flow, which:
+
+     * authenticates the supplied email and password;
+     * generates a cryptographically secure session token;
+     * hashes the token before persistence;
+     * calculates the session expiration time;
+     * creates the session through the domain repository.
+   * Added session validation based on the hashed token and the current time.
+   * Added session revocation using the token hash and revocation timestamp.
+   * Added injectable clock and session lifetime dependencies to support deterministic session behavior.
+
+2. **internal/auth/application/session_token.go**
+
+   * Added secure session token generation using 32 bytes from `crypto/rand`.
+   * Encoded generated tokens with URL-safe Base64 without padding.
+   * Wrapped token-generation failures with operation-specific context.
+   * Added SHA-256 hashing for session tokens so raw credentials do not need to be stored in the database.
+
+3. **internal/auth/domain/errors.go**
+
+   * Added `ErrSessionNotFound` as the domain error returned when no active session matches the provided token.
+
+4. **internal/auth/domain/session.go**
+
+   * Added the `Session` domain model with user, creation, expiration, and revocation information.
+   * Added `CreateSessionDTO` to represent the data required when persisting a new session.
+   * Added the `SessionRepository` contract with operations for:
+
+     * creating sessions;
+     * locating active sessions;
+     * revoking sessions.
+   * Kept session persistence abstractions within the domain layer, independent of the SQL implementation.
+
+5. **internal/auth/infrastructure/session_repository.go**
+
+   * Added `SQLSessionRepository` as the SQL implementation of `domain.SessionRepository`.
+   * Added a constructor receiving the application database connection.
+   * Added a compile-time assertion ensuring the repository satisfies the domain contract.
+   * Implemented session creation with database-generated creation and revocation fields returned to the caller.
+   * Implemented active-session lookup, filtering out revoked and expired sessions.
+   * Converted `sql.ErrNoRows` into the domain-level `ErrSessionNotFound`.
+   * Implemented session revocation by setting `revoked_at` only for sessions that have not already been revoked.
+   * Added contextual wrapping for database operation failures.
+
+6. **internal/auth/transport/identity.go**
+
+   * Added the `AuthenticatedUser` transport identity containing the authenticated user's UUID.
+   * Added a private context key type for authenticated identities.
+   * Added a helper to attach the authenticated user to the request context for downstream handlers.
+
+7. **internal/auth/transport/session_cookie.go**
+
+   * Added session-cookie creation using the `golist_session` cookie name.
+   * Configured session cookies with:
+
+     * application-wide path;
+     * expiration and maximum age;
+     * `HttpOnly`;
+     * configurable `Secure`;
+     * strict same-site behavior.
+   * Added cookie clearing with an expired value and negative maximum age.
+   * Preserved the security-related cookie attributes when clearing an existing session.
+
+8. **internal/auth/transport/session_middleware.go**
+
+   * Added the `SessionValidator` interface for middleware-level session validation.
+   * Added `SessionAuth` middleware to authenticate requests through the `golist_session` cookie.
+   * Rejected requests when the cookie is absent, empty, expired, revoked, or otherwise not associated with an active session.
+   * Added the authenticated user identity to the request context before invoking protected handlers.
+   * Added standardized unauthorized responses using the shared HTTP error format and request identifier.
+   * Added internal-error logging with the request identifier for unexpected validation failures.
+   * Added standardized internal-server-error responses without exposing implementation details to clients.
+
+### Conclusion
+
+This change establishes the core session authentication architecture for GoList, separating authentication orchestration, domain contracts, SQL persistence, and HTTP concerns.
+
+Session tokens are generated securely, stored only as hashes, validated against expiration and revocation state, and transported through protected HTTP-only cookies. Authenticated requests now carry a user identity in their context for use by protected application handlers.
+
+
 ## 2026/07/20 - vol-02/cap11b
 
 This change introduces the initial authentication flow for GoList users and prepares the persistence layer for session management.
