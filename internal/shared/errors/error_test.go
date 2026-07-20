@@ -87,6 +87,17 @@ func TestAppErrorConstructors(t *testing.T) {
 				Err:     cause,
 			},
 		},
+		{
+			name: "unauthorized",
+			newErr: func() *AppError {
+				return NewUnauthorized("Não autorizado.", cause)
+			},
+			wantErr: AppError{
+				Code:    ErrCodeUnauthorized,
+				Message: "Não autorizado.",
+				Err:     cause,
+			},
+		},
 	}
 
 	for _, tt := range tests {

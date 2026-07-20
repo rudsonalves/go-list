@@ -1,0 +1,342 @@
+package transport
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/rudsonalves/go-list/internal/auth/application"
+	authinfra "github.com/rudsonalves/go-list/internal/auth/infrastructure"
+	sharederrors "github.com/rudsonalves/go-list/internal/shared/errors"
+	httphandler "github.com/rudsonalves/go-list/internal/shared/http/handler"
+	usersapp "github.com/rudsonalves/go-list/internal/users/application"
+	userdomain "github.com/rudsonalves/go-list/internal/users/domain"
+	usersinfra "github.com/rudsonalves/go-list/internal/users/infrastructure"
+	"golang.org/x/crypto/bcrypt"
+)
+
+func TestHandlerLogin(t *testing.T) {
+	t.Run("invalid JSON returns BAD_REQUEST", func(t *testing.T) {
+		h := newLoginTestHandler(
+			&stubAuthUserAuthenticator{},
+			&stubAuthTokenIssuer{},
+		)
+
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(
+			http.MethodPost,
+			"/auth/login",
+			bytes.NewBufferString(`{"email":`),
+		)
+
+		httphandler.Handle(h.Login).ServeHTTP(recorder, request)
+
+		if recorder.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want %d", recorder.Code, http.StatusBadRequest)
+		}
+
+		var body struct {
+			Error struct {
+				Code string `json:"code"`
+			} `json:"error"`
+		}
+		if err := json.NewDecoder(recorder.Body).Decode(&body); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		if body.Error.Code != sharederrors.ErrCodeBadRequest {
+			t.Fatalf("error.code = %q, want %q", body.Error.Code, sharederrors.ErrCodeBadRequest)
+		}
+	})
+
+	t.Run("valid login forwards credentials and returns data envelope with bearer token", func(t *testing.T) {
+		ttl := 15 * time.Minute
+		authenticator := &stubAuthUserAuthenticator{
+			result: userdomain.User{ID: uuid.MustParse("6e0732bc-e94d-44ad-96a1-5816856122f4")},
+		}
+		issuer := &stubAuthTokenIssuer{
+			token:     "access.jwt.token",
+			expiresAt: time.Now().Add(ttl),
+		}
+		h := newLoginTestHandler(authenticator, issuer)
+
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(
+			http.MethodPost,
+			"/auth/login",
+			bytes.NewBufferString(`{"email":"ada@example.com","password":"secure123"}`),
+		)
+
+		httphandler.Handle(h.Login).ServeHTTP(recorder, request)
+
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d", recorder.Code, http.StatusOK)
+		}
+		if authenticator.email != "ada@example.com" {
+			t.Fatalf("Authenticate email = %q, want %q", authenticator.email, "ada@example.com")
+		}
+		if authenticator.password != "secure123" {
+			t.Fatalf("Authenticate password = %q, want %q", authenticator.password, "secure123")
+		}
+
+		var body map[string]map[string]any
+		if err := json.NewDecoder(recorder.Body).Decode(&body); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		data, ok := body["data"]
+		if !ok {
+			t.Fatal("response should contain data envelope")
+		}
+		if data["access_token"] != "access.jwt.token" {
+			t.Fatalf("data.access_token = %v, want %q", data["access_token"], "access.jwt.token")
+		}
+		if data["token_type"] != "Bearer" {
+			t.Fatalf("data.token_type = %v, want %q", data["token_type"], "Bearer")
+		}
+
+		expiresIn, ok := data["expires_in"].(float64)
+		if !ok {
+			t.Fatalf("data.expires_in type = %T, want number", data["expires_in"])
+		}
+		if expiresIn <= 0 {
+			t.Fatalf("data.expires_in = %v, want > 0", expiresIn)
+		}
+		if expiresIn > ttl.Seconds() {
+			t.Fatalf("data.expires_in = %v, want <= %v", expiresIn, ttl.Seconds())
+		}
+
+		if _, ok := data["password"]; ok {
+			t.Fatal("response should not contain password")
+		}
+		if _, ok := data["password_hash"]; ok {
+			t.Fatal("response should not contain password_hash")
+		}
+	})
+
+	t.Run("unexpected service error propagates as internal error", func(t *testing.T) {
+		authenticator := &stubAuthUserAuthenticator{err: errors.New("database unavailable")}
+		h := newLoginTestHandler(authenticator, &stubAuthTokenIssuer{})
+
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(
+			http.MethodPost,
+			"/auth/login",
+			bytes.NewBufferString(`{"email":"ada@example.com","password":"secure123"}`),
+		)
+
+		httphandler.Handle(h.Login).ServeHTTP(recorder, request)
+
+		if recorder.Code != http.StatusInternalServerError {
+			t.Fatalf("status = %d, want %d", recorder.Code, http.StatusInternalServerError)
+		}
+	})
+
+	t.Run("expired result clamps expires_in to zero", func(t *testing.T) {
+		authenticator := &stubAuthUserAuthenticator{
+			result: userdomain.User{ID: uuid.New()},
+		}
+		issuer := &stubAuthTokenIssuer{
+			token:     "expired.jwt.token",
+			expiresAt: time.Now().Add(-time.Minute),
+		}
+		h := newLoginTestHandler(authenticator, issuer)
+
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(
+			http.MethodPost,
+			"/auth/login",
+			bytes.NewBufferString(`{"email":"ada@example.com","password":"secure123"}`),
+		)
+
+		httphandler.Handle(h.Login).ServeHTTP(recorder, request)
+
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d", recorder.Code, http.StatusOK)
+		}
+
+		var body struct {
+			Data LoginResponse `json:"data"`
+		}
+		if err := json.NewDecoder(recorder.Body).Decode(&body); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		if body.Data.ExpiresIn != 0 {
+			t.Fatalf("data.expires_in = %d, want 0", body.Data.ExpiresIn)
+		}
+	})
+
+	t.Run("invalid credentials become 401 with UNAUTHORIZED code and bearer challenge", func(t *testing.T) {
+		authenticator := &stubAuthUserAuthenticator{err: usersapp.ErrInvalidCredentials}
+		h := newLoginTestHandler(authenticator, &stubAuthTokenIssuer{})
+
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(
+			http.MethodPost,
+			"/auth/login",
+			bytes.NewBufferString(`{"email":"ada@example.com","password":"wrong"}`),
+		)
+
+		httphandler.Handle(h.Login).ServeHTTP(recorder, request)
+
+		if recorder.Code != http.StatusUnauthorized {
+			t.Fatalf("status = %d, want %d", recorder.Code, http.StatusUnauthorized)
+		}
+		if got := recorder.Header().Get("WWW-Authenticate"); got != "Bearer" {
+			t.Fatalf("WWW-Authenticate = %q, want %q", got, "Bearer")
+		}
+
+		var body struct {
+			Error struct {
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.NewDecoder(recorder.Body).Decode(&body); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		if body.Error.Code != sharederrors.ErrCodeUnauthorized {
+			t.Fatalf("error.code = %q, want %q", body.Error.Code, sharederrors.ErrCodeUnauthorized)
+		}
+		if body.Error.Message != "invalid email or password" {
+			t.Fatalf(
+				"error.message = %q, want %q",
+				body.Error.Message,
+				"invalid email or password",
+			)
+		}
+	})
+}
+
+func TestHandlerLoginWithRealServices(t *testing.T) {
+	userID := uuid.MustParse("fab76963-c677-4d93-a6da-06a86afbc783")
+	hasher := usersinfra.NewBcryptHasher(bcrypt.MinCost)
+	passwordHash, err := hasher.Hash("secure123")
+	if err != nil {
+		t.Fatalf("Hash() unexpected error: %v", err)
+	}
+
+	userService := usersapp.NewService(
+		&loginUserRepository{user: userdomain.User{
+			ID:           userID,
+			Name:         "Ada Lovelace",
+			Email:        "ada@example.com",
+			PasswordHash: passwordHash,
+		}},
+		hasher,
+	)
+	tokenService, err := authinfra.NewTokenService(
+		authinfra.TokenServiceConfig{
+			Secret:   []byte("0123456789abcdef0123456789abcdef"),
+			Issuer:   "golist-test",
+			Audience: "golist-clients",
+			Lifetime: 15 * time.Minute,
+		},
+	)
+	if err != nil {
+		t.Fatalf("NewTokenService() unexpected error: %v", err)
+	}
+
+	handler := NewHandler(application.NewAuthService(
+		userService,
+		tokenService,
+	))
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(
+		http.MethodPost,
+		"/auth/login",
+		bytes.NewBufferString(`{"email":"ADA@EXAMPLE.COM","password":"secure123"}`),
+	)
+
+	httphandler.Handle(handler.Login).ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusOK)
+	}
+
+	var body struct {
+		Data LoginResponse `json:"data"`
+	}
+	if err := json.NewDecoder(recorder.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	parsedUserID, err := tokenService.Parse(body.Data.AccessToken)
+	if err != nil {
+		t.Fatalf("Parse() unexpected error: %v", err)
+	}
+	if parsedUserID != userID {
+		t.Fatalf("Parse() userID = %s, want %s", parsedUserID, userID)
+	}
+}
+
+func newLoginTestHandler(
+	authenticator *stubAuthUserAuthenticator,
+	issuer *stubAuthTokenIssuer,
+) *Handler {
+	service := application.NewAuthService(authenticator, issuer)
+	return NewHandler(service)
+}
+
+type stubAuthUserAuthenticator struct {
+	result   userdomain.User
+	err      error
+	email    string
+	password string
+}
+
+func (s *stubAuthUserAuthenticator) Authenticate(
+	_ context.Context,
+	email string,
+	password string,
+) (userdomain.User, error) {
+	s.email = email
+	s.password = password
+	if s.err != nil {
+		return userdomain.User{}, s.err
+	}
+	return s.result, nil
+}
+
+type stubAuthTokenIssuer struct {
+	token     string
+	expiresAt time.Time
+	err       error
+}
+
+type loginUserRepository struct {
+	user userdomain.User
+}
+
+func (r *loginUserRepository) Create(
+	_ context.Context,
+	_ userdomain.CreateUseDTO,
+) (userdomain.User, error) {
+	return userdomain.User{}, errors.New("not implemented")
+}
+
+func (r *loginUserRepository) FindByID(
+	_ context.Context,
+	_ uuid.UUID,
+) (userdomain.User, error) {
+	return userdomain.User{}, errors.New("not implemented")
+}
+
+func (r *loginUserRepository) FindByEmail(
+	_ context.Context,
+	_ string,
+) (userdomain.User, error) {
+	return r.user, nil
+}
+
+func (s *stubAuthTokenIssuer) Issue(
+	_ uuid.UUID,
+) (string, time.Time, error) {
+	if s.err != nil {
+		return "", time.Time{}, s.err
+	}
+	return s.token, s.expiresAt, nil
+}

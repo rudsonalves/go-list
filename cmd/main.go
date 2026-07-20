@@ -10,6 +10,10 @@ import (
 	userapp "github.com/rudsonalves/go-list/internal/users/application"
 	usersinfra "github.com/rudsonalves/go-list/internal/users/infrastructure"
 	usertransport "github.com/rudsonalves/go-list/internal/users/transport"
+
+	authapp "github.com/rudsonalves/go-list/internal/auth/application"
+	authinfra "github.com/rudsonalves/go-list/internal/auth/infrastructure"
+	authtransport "github.com/rudsonalves/go-list/internal/auth/transport"
 )
 
 func main() {
@@ -41,7 +45,29 @@ func main() {
 	)
 	userHandler := usertransport.NewHandler(userService)
 
-	handler := newMiddleware(cfg, userHandler)
+	tokenService, err := authinfra.NewTokenService(
+		authinfra.TokenServiceConfig{
+			Secret:   cfg.JWT.Secret,
+			Issuer:   cfg.JWT.Issuer,
+			Audience: cfg.JWT.Audience,
+			Lifetime: cfg.JWT.AccessTTL,
+		},
+	)
+	if err != nil {
+		log.Fatalf("failed to initialize token service: %v", err)
+	}
+
+	authService := authapp.NewAuthService(
+		userService,
+		tokenService,
+	)
+	authHandler := authtransport.NewHandler(authService)
+
+	handler := newMiddleware(
+		cfg,
+		userHandler,
+		authHandler,
+	)
 	server := newServer(cfg, handler)
 	log.Printf("server initialized: addr=%s env=%s",
 		server.Addr,

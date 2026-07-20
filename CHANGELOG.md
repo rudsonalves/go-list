@@ -1,5 +1,213 @@
 # Changelog
 
+## 2026/07/20 - vol-02/cap11d
+
+Implemented the initial JWT-based authentication flow for the GoList API, introducing access-token generation, validation, login handling, and the required environment configuration.
+
+The change integrates the authentication module with the existing user service and HTTP server composition, exposes a public login endpoint, and standardizes invalid credentials as unauthorized application errors.
+
+Comprehensive unit and integration tests were added across configuration, token infrastructure, application services, HTTP transport, and route registration.
+
+1. **`.env.dev.example`**
+
+   * Organized the environment variables into database, connection-pool, and JWT configuration groups.
+   * Added the JWT secret, issuer, audience, and access-token lifetime variables.
+   * Defined the expected Base64 representation for the JWT signing secret.
+   * Preserved the existing database and connection-pool configuration while improving its documentation.
+
+2. **`internal/bootstrap/config.go`**
+
+   * Added the `JWTConfig` structure with signing secret, issuer, audience, and access-token lifetime settings.
+   * Included JWT configuration in the main application `Config`.
+   * Added validation requiring:
+
+     * a signing secret with at least 32 bytes;
+     * a non-empty issuer;
+     * a non-empty audience;
+     * a positive access-token lifetime.
+   * Integrated JWT validation into the general application configuration validation flow.
+
+3. **`internal/bootstrap/bootstrap.go`**
+
+   * Added Base64 decoding for the `JWT_SECRET_BASE64` environment variable.
+   * Added loading of JWT issuer, audience, and access-token TTL values.
+   * Configured a default access-token lifetime of 900 seconds.
+   * Populated the new JWT configuration section during application bootstrap.
+   * Returned explicit configuration errors when the signing secret cannot be decoded or the JWT lifetime is invalid.
+
+4. **`internal/bootstrap/bootstrap_test.go` and `internal/bootstrap/config_test.go`**
+
+   * Added JWT environment variables to the isolated configuration-test environment.
+   * Added reusable valid JWT test settings for the secret, issuer, and audience.
+   * Extended temporary environment-file helpers to provide required JWT values by default.
+   * Added tests covering:
+
+     * invalid Base64 secrets;
+     * decoded secrets shorter than 32 bytes;
+     * non-numeric access-token TTL values;
+     * zero and negative TTL values;
+     * configured and default token lifetimes;
+     * loading the decoded secret, issuer, and audience;
+     * validation of each required JWT configuration field.
+   * Updated existing valid configuration fixtures to include JWT settings.
+
+5. **`internal/auth/infrastructure/token_service.go`**
+
+   * Added a JWT token service based on `github.com/golang-jwt/jwt/v5`.
+   * Added constructor validation for the signing secret, issuer, audience, and token lifetime.
+   * Copied the supplied secret into the service to prevent later mutation of the original byte slice.
+   * Added HS256 access-token generation using registered JWT claims.
+   * Included issuer, subject, audience, issued-at, and expiration claims.
+   * Used the authenticated user UUID as the token subject.
+   * Returned both the signed token and its expiration timestamp.
+   * Added token parsing and validation with:
+
+     * an explicit HS256 algorithm restriction;
+     * required issuer and audience values;
+     * mandatory expiration;
+     * issued-at validation;
+     * a 30-second clock-skew allowance.
+   * Added `ErrInvalidToken` as the normalized error returned for malformed, expired, invalid, or unsupported tokens.
+   * Parsed validated token subjects back into user UUID values.
+
+6. **`internal/auth/infrastructure/token_service_test.go`**
+
+   * Added constructor tests for valid and invalid token-service configurations.
+   * Verified that the service protects its secret from mutations to the original input slice.
+   * Added token-generation tests covering all registered claims and expiration calculations.
+   * Verified that issuing and parsing a token returns the original user identifier.
+   * Added parsing tests for:
+
+     * valid tokens;
+     * expired tokens;
+     * invalid signatures;
+     * incorrect issuers and audiences;
+     * missing expiration claims;
+     * missing and malformed subjects;
+     * malformed token strings;
+     * unsupported signing algorithms;
+     * expiration and issued-at values inside and outside the configured clock-skew allowance.
+
+7. **`internal/auth/application/service.go`**
+
+   * Added the authentication application service responsible for login operations.
+   * Defined the `CredentialAuthenticator` and `TokenIssuer` interfaces required by the service.
+   * Added `LoginResult` to return the generated access token and expiration timestamp.
+   * Implemented credential authentication through the existing user service.
+   * Converted invalid credentials into a standardized unauthorized application error.
+   * Ensured that access tokens are issued only after successful authentication.
+   * Wrapped token-generation failures with contextual error information.
+
+8. **`internal/auth/application/session_service.go`**
+
+   * Reused the shared `CredentialAuthenticator` interface introduced by the authentication service.
+   * Removed the duplicate interface declaration from the session service.
+   * Kept session authentication and token-based login dependent on the same credential-authentication abstraction.
+
+9. **`internal/auth/application/service_test.go`**
+
+   * Added tests for successful login and token issuance.
+   * Verified that credentials are forwarded correctly to the authenticator.
+   * Verified that the authenticated user ID is passed to the token issuer.
+   * Added tests ensuring invalid credentials become unauthorized application errors while preserving the original wrapped error.
+   * Verified that token issuance is skipped when authentication fails.
+   * Added tests for unexpected authentication failures and contextual wrapping of token-issuance errors.
+
+10. **`internal/auth/transport/http.go`**
+
+    * Added the HTTP transport layer for authentication.
+    * Added the login request DTO containing email and password.
+    * Added the login response DTO containing:
+
+      * `access_token`;
+      * `token_type`;
+      * `expires_in`.
+    * Implemented JSON request decoding for login requests.
+    * Returned bad-request application errors for malformed request bodies.
+    * Delegated authentication to the authentication application service.
+    * Returned successful login results through the standard data response envelope.
+    * Defined the token type as `Bearer`.
+    * Calculated the remaining token lifetime in seconds and prevented negative `expires_in` values.
+
+11. **`internal/auth/transport/http_test.go`**
+
+    * Added tests for malformed login request bodies.
+    * Verified successful login responses and the standard data envelope.
+    * Verified forwarding of email and password credentials.
+    * Confirmed that token responses do not expose password or password-hash fields.
+    * Added tests for internal service failures.
+    * Verified that expired token results return an `expires_in` value of zero.
+    * Added invalid-credentials tests covering:
+
+      * HTTP 401 responses;
+      * the `UNAUTHORIZED` error code;
+      * the public error message;
+      * the `WWW-Authenticate: Bearer` challenge.
+    * Added an integration-style test using the real bcrypt user service and JWT token service.
+    * Verified that the token produced by the HTTP login flow contains the authenticated user ID.
+
+12. **`cmd/main.go`**
+
+    * Initialized the JWT token service using the bootstrap configuration.
+    * Added fatal startup handling for invalid token-service configuration.
+    * Composed the authentication application service from the existing user service and the JWT token service.
+    * Created the authentication HTTP handler.
+    * Injected the user and authentication handlers into the middleware and routing composition.
+
+13. **`cmd/server.go`**
+
+    * Extended `newMiddleware` to receive the authentication handler.
+    * Forwarded the authentication handler to public route registration.
+    * Preserved the separation between public and authenticated route groups.
+    * Kept common and protected middleware composition unchanged while enabling authentication routes to participate in the server setup.
+
+14. **`cmd/register_routes.go`**
+
+    * Extended public route registration to receive the authentication handler.
+    * Registered `POST /auth/login` as a public endpoint.
+    * Connected the login endpoint to the shared error-aware HTTP handler adapter.
+    * Preserved `POST /users` as the existing public user-registration route.
+
+15. **`cmd/register_routes_test.go`**
+
+    * Added a route-level test confirming that `POST /auth/login` is publicly accessible.
+    * Verified that the route does not receive the authentication challenge applied to protected endpoints.
+    * Verified that login credentials reach the authentication service.
+    * Confirmed that the endpoint returns the standard data envelope with the access token and Bearer token type.
+    * Added route-specific stubs for user authentication, token issuance, user persistence, and password hashing.
+
+16. **`cmd/main_test.go`**
+
+    * Updated middleware-construction tests for the additional authentication-handler dependency.
+    * Preserved coverage for common middleware behavior and protected-route enforcement.
+
+17. **`internal/shared/errors/error.go` and `internal/shared/errors/error_test.go`**
+
+    * Added the `NewUnauthorized` application-error constructor.
+    * Associated unauthorized errors with the existing `ErrCodeUnauthorized` code.
+    * Preserved the original cause for error unwrapping and inspection.
+    * Extended constructor tests to cover unauthorized errors.
+
+18. **`internal/users/transport/http.go`**
+
+    * Removed the login request DTO from the users transport package.
+    * Moved authentication-specific HTTP contracts into the new authentication transport module.
+    * Kept user transport focused on user-related requests and responses.
+
+19. **`go.mod` and `go.sum`**
+
+    * Added `github.com/golang-jwt/jwt/v5` version `v5.3.1`.
+    * Updated module checksums for the JWT dependency.
+
+### Conclusion
+
+This change establishes the first complete access-token login flow for GoList. Clients can now authenticate through a public endpoint and receive signed HS256 JWTs containing validated identity, issuer, audience, issuance, and expiration claims.
+
+Authentication responsibilities are separated across application, infrastructure, and HTTP transport layers, while configuration and dependency composition remain centralized in the bootstrap and server packages.
+
+The extensive test coverage validates configuration failures, credential handling, token security rules, HTTP responses, public routing behavior, and integration with the existing user authentication service.
+
+
 ## 2026/07/20 - vol-02/cap11c
 
 Implemented the session-based authentication foundation for GoList, covering the application, domain, infrastructure, and HTTP transport layers.

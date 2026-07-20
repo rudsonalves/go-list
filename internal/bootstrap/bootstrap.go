@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
@@ -85,6 +86,20 @@ func LoadConfig(opt Options) (Config, error) {
 		return Config{}, err
 	}
 
+	secret, err := base64.StdEncoding.DecodeString(
+		os.Getenv("JWT_SECRET_BASE64"),
+	)
+	if err != nil {
+		return Config{}, fmt.Errorf(
+			"decode JWT secret: %w",
+			err,
+		)
+	}
+	accessTTL, err := envTime("JWT_ACCESS_TTL_SECONDS", 900)
+	if err != nil {
+		return Config{}, err
+	}
+
 	cfg := Config{
 		Environment:   env,
 		Port:          envOrDefault("PORT", "8080"),
@@ -97,6 +112,12 @@ func LoadConfig(opt Options) (Config, error) {
 			MaxIdleConns:    dbMaxIdleConns,
 			ConnMaxIdleTime: dbConnMaxIdleTime,
 			ConnMaxLifetime: dbConnMaxLifetime,
+		},
+		JWT: JWTConfig{
+			Secret:    secret,
+			Issuer:    os.Getenv("JWT_ISSUER"),
+			Audience:  os.Getenv("JWT_AUDIENCE"),
+			AccessTTL: accessTTL,
 		},
 	}
 	return cfg, cfg.validate()

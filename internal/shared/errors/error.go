@@ -60,3 +60,11 @@ func NewConflict(message string, err error) *AppError {
 		Err:     err,
 	}
 }
+
+func NewUnauthorized(message string, err error) *AppError {
+	return &AppError{
+		Code:    ErrCodeUnauthorized,
+		Message: message,
+		Err:     err,
+	}
+}

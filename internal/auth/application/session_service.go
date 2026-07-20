@@ -5,16 +5,7 @@ import (
 	"time"
 
 	"github.com/rudsonalves/go-list/internal/auth/domain"
-	userDomain "github.com/rudsonalves/go-list/internal/users/domain"
 )
-
-type CredentialAuthenticator interface {
-	Authenticate(
-		ctx context.Context,
-		email string,
-		password string,
-	) (userDomain.User, error)
-}
 
 type SessionService struct {
 	auth     CredentialAuthenticator

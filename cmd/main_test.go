@@ -37,7 +37,11 @@ func TestNewMiddlewareAppliesCommonMiddleware(t *testing.T) {
 	t.Parallel()
 
 	const allowedOrigin = "http://localhost:5173"
-	handler := newMiddleware(bootstrap.Config{AllowedOrigin: allowedOrigin}, nil)
+	handler := newMiddleware(
+		bootstrap.Config{AllowedOrigin: allowedOrigin},
+		nil,
+		nil,
+	)
 	req := httptest.NewRequest(http.MethodOptions, "/users", nil)
 	req.Header.Set("Origin", allowedOrigin)
 	req.Header.Set("X-Request-ID", "request-id-for-test")
@@ -63,7 +67,7 @@ func TestNewMiddlewareProtectsAuthenticatedRoutes(t *testing.T) {
 
 	handler := newMiddleware(bootstrap.Config{
 		AllowedOrigin: "http://localhost:5173",
-	}, nil)
+	}, nil, nil)
 	req := httptest.NewRequest(http.MethodGet, "/users", nil)
 	recorder := httptest.NewRecorder()
 

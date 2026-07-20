@@ -1,6 +1,7 @@
 package main
 
 import (
+	authtransport "github.com/rudsonalves/go-list/internal/auth/transport"
 	httphandler "github.com/rudsonalves/go-list/internal/shared/http/handler"
 	usertransport "github.com/rudsonalves/go-list/internal/users/transport"
 )
@@ -8,10 +9,15 @@ import (
 func registerPublicRoutes(
 	router routeRegister,
 	userHandler *usertransport.Handler,
+	authHandler *authtransport.Handler,
 ) {
 	router.Handle(
 		"POST /users",
 		httphandler.Handle(userHandler.Register),
+	)
+	router.Handle(
+		"POST /auth/login",
+		httphandler.Handle(authHandler.Login),
 	)
 }
 
