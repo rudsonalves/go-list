@@ -1,5 +1,68 @@
 # Changelog
 
+## 2026/07/20 - vol-02/cap11b
+
+This change introduces the initial authentication flow for GoList users and prepares the persistence layer for session management.
+
+The user application service can now validate credentials while preventing user enumeration through a single public authentication error. The update also expands automated coverage for the application and HTTP transport layers and adds the database structure required to store revocable sessions.
+
+1. **internal/users/application/service.go**
+
+   * Added the `ErrInvalidCredentials` application error for failed authentication attempts.
+   * Added the `Authenticate` method to the user service.
+   * Normalized login email addresses by trimming whitespace and converting them to lowercase before repository lookup.
+   * Retrieved users through the existing `FindByEmail` repository operation.
+   * Converted missing-user and password-comparison failures into the same `ErrInvalidCredentials` result.
+   * Preserved unexpected repository failures so infrastructure errors can be handled separately.
+   * Returned the authenticated domain user after successful credential validation.
+
+2. **internal/users/application/service_test.go**
+
+   * Added service-level tests for successful authentication.
+   * Verified email normalization before repository access.
+   * Verified that the stored password hash and submitted password are forwarded to the password hasher.
+   * Added coverage for incorrect passwords and missing users.
+   * Confirmed that password comparison is not attempted when the user does not exist.
+   * Added coverage ensuring unexpected repository errors are preserved.
+   * Extended the user repository stub to support `FindByEmail` inputs, results, and failures.
+   * Extended the password hasher stub to record comparison calls and simulate comparison errors.
+
+3. **internal/users/transport/http.go**
+
+   * Added the `LoginRequest` DTO containing the email and password fields required by the authentication endpoint.
+
+4. **internal/users/transport/http_test.go**
+
+   * Added HTTP transport tests for user registration.
+   * Verified that successful registration returns HTTP `201 Created`.
+   * Verified the JSON content type and standardized `data` response envelope.
+   * Confirmed that registration responses contain only the user ID, name, and email.
+   * Ensured that plaintext passwords and password hashes are never exposed in HTTP responses.
+   * Added coverage for converting duplicate-email conflicts into HTTP `409 Conflict`.
+   * Added coverage for converting unexpected service failures into HTTP `500 Internal Server Error`.
+   * Verified the standardized error codes and public error messages returned by the shared HTTP handler.
+   * Added transport-specific repository and password hasher stubs.
+
+5. **migrations/000005_create_sessions.up.sql**
+
+   * Added the `sessions` table for storing authenticated user sessions.
+   * Used a hashed token as the session primary key.
+   * Associated each session with a user through a foreign key using cascading deletion.
+   * Added creation, expiration, and optional revocation timestamps.
+   * Added a constraint requiring session expiration to occur after creation.
+   * Added indexes for user-based session lookup and expiration-based queries.
+
+6. **migrations/000005_create_sessions.down.sql**
+
+   * Added the rollback migration for removing the `sessions` table.
+
+### Conclusion
+
+The user module now supports credential verification with normalized email lookup, secure password comparison, and a consistent invalid-credentials response.
+
+The added tests strengthen application and transport behavior, while the new sessions migration establishes the database foundation for issuing, expiring, revoking, and managing authenticated sessions.
+
+
 ## 2026/07/20 - vol-02/cap11a
 
 This change set implements the initial user registration flow across the domain, application, infrastructure, and HTTP transport layers.

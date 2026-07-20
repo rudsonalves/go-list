@@ -25,6 +25,33 @@ func NewService(
 	}
 }
 
+var ErrInvalidCredentials = errors.New(
+	"invalid credentials",
+)
+
+func (s *Service) Authenticate(
+	ctx context.Context,
+	email string,
+	password string,
+) (domain.User, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
+
+	user, err := s.users.FindByEmail(ctx, email)
+	if errors.Is(err, domain.ErrUserNotFound) {
+		return domain.User{}, ErrInvalidCredentials
+	}
+	if err != nil {
+		return domain.User{}, err
+	}
+
+	err = s.passwords.Compare(user.PasswordHash, password)
+	if err != nil {
+		return domain.User{}, ErrInvalidCredentials
+	}
+
+	return user, nil
+}
+
 type RegisterInput struct {
 	Name     string
 	Email    string

@@ -143,6 +143,76 @@ func TestServiceRegister(t *testing.T) {
 	})
 }
 
+func TestServiceAuthenticate(t *testing.T) {
+	t.Run("authenticates correct credentials", func(t *testing.T) {
+		storedUser := domain.User{
+			ID:           uuid.MustParse("9764ef1d-ae2e-4ba2-a92a-d81a7d4894aa"),
+			Name:         "Ada Lovelace",
+			Email:        "ada@example.com",
+			PasswordHash: "hashed-password",
+			CreatedAt:    time.Date(2026, time.July, 20, 10, 0, 0, 0, time.UTC),
+			UpdatedAt:    time.Date(2026, time.July, 20, 10, 0, 0, 0, time.UTC),
+		}
+		repo := &stubUserRepository{findByEmailResult: storedUser}
+		hasher := &stubPasswordHasher{}
+		svc := NewService(repo, hasher)
+
+		user, err := svc.Authenticate(context.Background(), "  ADA@EXAMPLE.COM ", "secure123")
+		if err != nil {
+			t.Fatalf("Authenticate() error = %v", err)
+		}
+		if user != storedUser {
+			t.Fatalf("Authenticate() user = %#v", user)
+		}
+		if repo.findByEmailInput != "ada@example.com" {
+			t.Fatalf("FindByEmail() email = %q", repo.findByEmailInput)
+		}
+		if hasher.compareHash != "hashed-password" {
+			t.Fatalf("Compare() hash = %q", hasher.compareHash)
+		}
+		if hasher.comparePassword != "secure123" {
+			t.Fatalf("Compare() password = %q", hasher.comparePassword)
+		}
+	})
+
+	t.Run("returns invalid credentials for wrong password", func(t *testing.T) {
+		repo := &stubUserRepository{findByEmailResult: domain.User{PasswordHash: "hashed-password"}}
+		hasher := &stubPasswordHasher{compareErr: errors.New("bcrypt: password mismatch")}
+		svc := NewService(repo, hasher)
+
+		_, err := svc.Authenticate(context.Background(), "ada@example.com", "wrong-password")
+		if !errors.Is(err, ErrInvalidCredentials) {
+			t.Fatalf("error %v does not wrap %v", err, ErrInvalidCredentials)
+		}
+	})
+
+	t.Run("returns invalid credentials for missing user", func(t *testing.T) {
+		repo := &stubUserRepository{findByEmailErr: domain.ErrUserNotFound}
+		hasher := &stubPasswordHasher{}
+		svc := NewService(repo, hasher)
+
+		_, err := svc.Authenticate(context.Background(), "ada@example.com", "secure123")
+		if !errors.Is(err, ErrInvalidCredentials) {
+			t.Fatalf("error %v does not wrap %v", err, ErrInvalidCredentials)
+		}
+		if hasher.compareCalled {
+			t.Fatal("Compare() should not be called when user is missing")
+		}
+	})
+
+	t.Run("preserves repository error", func(t *testing.T) {
+		repoErr := errors.New("database unavailable")
+		repo := &stubUserRepository{findByEmailErr: repoErr}
+		hasher := &stubPasswordHasher{}
+		svc := NewService(repo, hasher)
+
+		_, err := svc.Authenticate(context.Background(), "ada@example.com", "secure123")
+		if !errors.Is(err, repoErr) {
+			t.Fatalf("error %v does not wrap %v", err, repoErr)
+		}
+	})
+}
+
 func TestValidateRegistration(t *testing.T) {
 	t.Run("accepts valid registration", func(t *testing.T) {
 		violations := validateRegistration("Ada", "ada@example.com", "secure123")
@@ -164,10 +234,13 @@ func TestValidateRegistration(t *testing.T) {
 }
 
 type stubUserRepository struct {
-	createInput  domain.CreateUseDTO
-	createCalled bool
-	createResult domain.User
-	createErr    error
+	createInput       domain.CreateUseDTO
+	createCalled      bool
+	createResult      domain.User
+	createErr         error
+	findByEmailInput  string
+	findByEmailResult domain.User
+	findByEmailErr    error
 }
 
 func (s *stubUserRepository) Create(_ context.Context, input domain.CreateUseDTO) (domain.User, error) {
@@ -183,14 +256,22 @@ func (s *stubUserRepository) FindByID(_ context.Context, _ uuid.UUID) (domain.Us
 	return domain.User{}, errors.New("not implemented")
 }
 
-func (s *stubUserRepository) FindByEmail(_ context.Context, _ string) (domain.User, error) {
-	return domain.User{}, errors.New("not implemented")
+func (s *stubUserRepository) FindByEmail(_ context.Context, email string) (domain.User, error) {
+	s.findByEmailInput = email
+	if s.findByEmailErr != nil {
+		return domain.User{}, s.findByEmailErr
+	}
+	return s.findByEmailResult, nil
 }
 
 type stubPasswordHasher struct {
-	hashInput string
-	hash      string
-	err       error
+	hashInput       string
+	hash            string
+	err             error
+	compareHash     string
+	comparePassword string
+	compareErr      error
+	compareCalled   bool
 }
 
 func (s *stubPasswordHasher) Hash(password string) (string, error) {
@@ -201,6 +282,12 @@ func (s *stubPasswordHasher) Hash(password string) (string, error) {
 	return s.hash, nil
 }
 
-func (s *stubPasswordHasher) Compare(_, _ string) error {
+func (s *stubPasswordHasher) Compare(hash string, password string) error {
+	s.compareCalled = true
+	s.compareHash = hash
+	s.comparePassword = password
+	if s.compareErr != nil {
+		return s.compareErr
+	}
 	return nil
 }
