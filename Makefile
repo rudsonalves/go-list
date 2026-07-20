@@ -110,6 +110,13 @@ env-check:
 		exit 1; \
 	fi
 
+colima-start: ## Start Colima (macOS) for Docker
+	@if ! command -v colima >/dev/null 2>&1; then \
+		echo "Error: colima not installed. Install: https://github.com/abiosoft/colima"; \
+		exit 1; \
+	fi
+	@colima start
+
 db-up: env-check ## Start PostgreSQL (usage: make db-up ENV=dev)
 	@$(COMPOSE) up -d --wait $(POSTGRES_SERVICE)
 

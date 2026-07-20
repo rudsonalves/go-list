@@ -5,6 +5,11 @@ import (
 	"os"
 
 	"github.com/rudsonalves/go-list/internal/bootstrap"
+	"golang.org/x/crypto/bcrypt"
+
+	userapp "github.com/rudsonalves/go-list/internal/users/application"
+	usersinfra "github.com/rudsonalves/go-list/internal/users/infrastructure"
+	usertransport "github.com/rudsonalves/go-list/internal/users/transport"
 )
 
 func main() {
@@ -28,7 +33,15 @@ func main() {
 		log.Println("debug mode enabled")
 	}
 
-	handler := newMiddleware(cfg)
+	userRepository := usersinfra.NewSQLUserRepository(db)
+	passwordHasher := usersinfra.NewBcryptHasher(bcrypt.DefaultCost)
+	userService := userapp.NewService(
+		userRepository,
+		passwordHasher,
+	)
+	userHandler := usertransport.NewHandler(userService)
+
+	handler := newMiddleware(cfg, userHandler)
 	server := newServer(cfg, handler)
 	log.Printf("server initialized: addr=%s env=%s",
 		server.Addr,

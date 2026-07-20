@@ -23,18 +23,18 @@ var _ domain.UserRepository = (*SQLUserRepository)(nil)
 
 func (s *SQLUserRepository) Create(
 	ctx context.Context,
-	name string,
-	email string,
+	input domain.CreateUseDTO,
 ) (domain.User, error) {
 	user := domain.User{
-		ID:    uuid.New(),
-		Name:  name,
-		Email: email,
+		ID:           uuid.New(),
+		Name:         input.Name,
+		Email:        input.Email,
+		PasswordHash: input.PasswordHash,
 	}
 
 	const query = `
-		INSERT INTO users (id, name, email)
-		VALUES ($1, $2, $3)
+		INSERT INTO users (id, name, email, password_hash)
+		VALUES ($1, $2, $3, $4)
 		RETURNING created_at, updated_at
 	`
 
@@ -44,6 +44,7 @@ func (s *SQLUserRepository) Create(
 		user.ID,
 		user.Name,
 		user.Email,
+		user.PasswordHash,
 	).Scan(
 		&user.CreatedAt,
 		&user.UpdatedAt,
@@ -63,7 +64,13 @@ func (s *SQLUserRepository) FindByID(
 	id uuid.UUID,
 ) (domain.User, error) {
 	const query = `
-		SELECT id, name, email, created_at, updated_at
+		SELECT 
+			id, 
+			name, 
+			email, 
+			COALESCE(password_hash, '') AS password_hash, 
+			created_at, 
+			updated_at
 		FROM users
 		WHERE id = $1
 	`
@@ -73,6 +80,7 @@ func (s *SQLUserRepository) FindByID(
 		&user.ID,
 		&user.Name,
 		&user.Email,
+		&user.PasswordHash,
 		&user.CreatedAt,
 		&user.UpdatedAt,
 	)
@@ -99,7 +107,13 @@ func (s *SQLUserRepository) FindByEmail(
 	email string,
 ) (domain.User, error) {
 	const query = `
-		SELECT id, name, email, created_at, updated_at
+		SELECT 
+			id, 
+			name, 
+			email,
+			COALESCE(password_hash, '') AS password_hash, 
+			created_at, 
+			updated_at
 		FROM users
 		WHERE email = $1
 	`
@@ -109,6 +123,7 @@ func (s *SQLUserRepository) FindByEmail(
 		&user.ID,
 		&user.Name,
 		&user.Email,
+		&user.PasswordHash,
 		&user.CreatedAt,
 		&user.UpdatedAt,
 	)

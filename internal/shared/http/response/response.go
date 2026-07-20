@@ -2,6 +2,7 @@ package httpresponse
 
 import (
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 )
@@ -44,9 +45,35 @@ func WriteError(
 
 	if err := json.NewEncoder(w).Encode(response); err != nil {
 		log.Printf(
-			"erro ao escrever resposta: request_id=%s error=%v",
+			"error writing response: request_id=%s error=%v",
 			requestID,
 			err,
 		)
 	}
+}
+
+type DataResponse struct {
+	Data any `json:"data"`
+}
+
+func WriteData(
+	w http.ResponseWriter,
+	status int,
+	data any,
+) error {
+	reponse := DataResponse{Data: data}
+
+	body, err := json.Marshal(reponse)
+	if err != nil {
+		return fmt.Errorf("marshal response: %w", err)
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+
+	if _, err := w.Write(body); err != nil {
+		log.Printf("error writing response: %v", err)
+	}
+
+	return nil
 }

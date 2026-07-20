@@ -5,6 +5,7 @@ import (
 
 	"github.com/rudsonalves/go-list/internal/bootstrap"
 	"github.com/rudsonalves/go-list/internal/shared/middleware"
+	usertransport "github.com/rudsonalves/go-list/internal/users/transport"
 )
 
 func newServer(cfg bootstrap.Config, handler http.Handler) *http.Server {
@@ -15,7 +16,10 @@ func newServer(cfg bootstrap.Config, handler http.Handler) *http.Server {
 	}
 }
 
-func newMiddleware(cfg bootstrap.Config) http.Handler {
+func newMiddleware(
+	cfg bootstrap.Config,
+	userHandler *usertransport.Handler,
+) http.Handler {
 	mux := http.NewServeMux()
 
 	common := []middleware.Middleware{
@@ -38,7 +42,7 @@ func newMiddleware(cfg bootstrap.Config) http.Handler {
 		middlewares: protected,
 	}
 
-	registerPublicRoutes(publicRoutes)
+	registerPublicRoutes(publicRoutes, userHandler)
 	registerAuthenticatedRoutes(authenticatedRoutes)
 
 	return middleware.Chain(mux, common...)

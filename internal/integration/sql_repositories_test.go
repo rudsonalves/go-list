@@ -31,7 +31,12 @@ func TestSQLRepositoriesFlow(t *testing.T) {
 	memberships := listinfra.NewSQLMembershipRepository(db)
 	items := iteminfra.NewSQLItemRepository(db)
 
-	user, err := users.Create(ctx, "Ada Lovelace", "ada@example.test")
+	input := userdomain.CreateUseDTO{
+		Name:         "Ada Lovelace",
+		Email:        "ada@example.test",
+		PasswordHash: "hashedpassword",
+	}
+	user, err := users.Create(ctx, input)
 	if err != nil {
 		t.Fatalf("create user: %v", err)
 	}

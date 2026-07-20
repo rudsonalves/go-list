@@ -1,5 +1,153 @@
 # Changelog
 
+## 2026/07/20 - vol-02/cap11a
+
+This change set implements the initial user registration flow across the domain, application, infrastructure, and HTTP transport layers.
+
+The registration endpoint now validates and normalizes user input, securely hashes passwords with bcrypt, persists password hashes in PostgreSQL, maps application errors to the existing HTTP error handling structure, and returns a standardized JSON response.
+
+1. **Makefile**
+
+   * Added the `colima-start` target to initialize Colima for Docker-based development on macOS.
+   * Added a validation step that reports an error when Colima is not installed.
+
+2. **cmd/main.go**
+
+   * Added the dependency composition required by the user registration flow.
+   * Instantiated the SQL user repository.
+   * Configured the bcrypt password hasher with the default bcrypt cost.
+   * Created the user application service and HTTP handler.
+   * Injected the user handler into the middleware and route initialization flow.
+
+3. **cmd/server.go**
+
+   * Updated `newMiddleware` to receive the user HTTP handler.
+   * Forwarded the handler to the public route registration function.
+   * Preserved the existing common and authenticated middleware chains.
+
+4. **cmd/register_routes.go**
+
+   * Updated public route registration to accept the user transport handler.
+   * Connected `POST /users` to the new `Handler.Register` method.
+   * Replaced the previous placeholder user creation handler with the application-backed registration flow.
+
+5. **cmd/users.go**
+
+   * Disabled the temporary `createUser` placeholder handler.
+   * Kept the remaining user CRUD placeholder handlers unchanged for later implementation.
+
+6. **cmd/handlers_test.go**
+
+   * Removed the deprecated `createUser` placeholder from response and write-failure test cases.
+   * Preserved coverage for the remaining placeholder handlers.
+
+7. **cmd/main_test.go**
+
+   * Updated middleware tests to satisfy the new user handler dependency.
+   * Passed a nil handler where user registration is not exercised by the tests.
+
+8. **internal/users/application**
+
+   * Added the user registration application service.
+   * Introduced `RegisterInput` as the application-level registration input model.
+   * Normalized names by trimming surrounding whitespace.
+   * Normalized emails by trimming whitespace and converting them to lowercase.
+   * Added validation for required names, required and correctly formatted emails, and passwords between 8 and 72 characters.
+   * Prevented password hashing and repository access when validation fails.
+   * Added password hashing before user persistence.
+   * Converted duplicate-email domain errors into application conflict errors.
+   * Preserved underlying password hasher and repository errors for centralized handling.
+   * Added unit tests covering successful registration, input normalization, validation failures, hashing errors, duplicate emails, repository errors, and password length limits.
+   * Added repository and password hasher stubs to isolate the application service during testing.
+
+9. **internal/users/domain**
+
+   * Added the `PasswordHasher` interface with password hashing and comparison operations.
+   * Added `CreateUseDTO` to group the information required when creating a user.
+   * Extended the user entity with the `PasswordHash` field.
+   * Updated the user repository contract to receive the creation DTO instead of independent name and email arguments.
+   * Reformatted repository method signatures for improved readability.
+
+10. **internal/users/infrastructure/bcrypt_hasher.go**
+
+    * Added a bcrypt implementation of the domain password hasher contract.
+    * Added configurable bcrypt cost support.
+    * Wrapped password generation failures with contextual error information.
+    * Added password comparison using bcrypt's hash verification operation.
+    * Added tests for successful hashing and comparison, incorrect passwords, and invalid bcrypt costs.
+
+11. **internal/users/infrastructure/sql_repository.go**
+
+    * Updated user creation to receive `CreateUseDTO`.
+    * Included the password hash when constructing and inserting users.
+    * Updated the user insert statement to persist `password_hash`.
+    * Updated lookup queries to retrieve password hashes.
+    * Used `COALESCE` when reading password hashes to support records where the new column is still null.
+    * Populated the password hash field in users returned by ID and email lookups.
+
+12. **internal/users/infrastructure/sql_repository_test.go**
+
+    * Updated SQL expectations to include the `password_hash` column and argument.
+    * Updated repository creation tests to use `CreateUseDTO`.
+    * Added assertions for password hash persistence and retrieval.
+    * Added mock row helpers containing the password hash column.
+    * Preserved coverage for successful operations and database failures.
+
+13. **internal/users/transport/http.go**
+
+    * Added the HTTP transport layer for user registration.
+    * Added `RegisterRequest` for decoding name, email, and password from JSON.
+    * Added `UserResponse` to expose only the registered user's identifier, name, and email.
+    * Added a user handler backed by the application service.
+    * Converted malformed JSON bodies into bad-request application errors.
+    * Forwarded validated registration data to the application service.
+    * Returned successful registrations with HTTP `201 Created`.
+    * Prevented password hashes from being included in the HTTP response.
+
+14. **internal/shared/http/response/response.go**
+
+    * Added `DataResponse` as the standard envelope for successful response payloads.
+    * Added `WriteData` to serialize data responses, set the JSON content type, write the supplied status code, and send the encoded body.
+    * Added contextual errors for JSON serialization failures.
+    * Standardized response-writing log messages in English.
+
+15. **internal/shared/http/handler/handler.go**
+
+    * Reformatted the `AppHandler` function type declaration for readability.
+    * Preserved the centralized conversion of application errors into HTTP responses.
+
+16. **internal/shared/errors/error_test.go**
+
+    * Replaced direct structural comparison of application errors with focused assertions.
+    * Added independent checks for error codes and messages.
+    * Added error-chain verification to ensure constructors preserve wrapped causes.
+    * Improved compatibility with error types containing wrapped error values.
+
+17. **internal/integration/sql_repositories_test.go**
+
+    * Updated the integration repository flow to create users through `CreateUseDTO`.
+    * Added a password hash to the integration test user data.
+    * Adapted the test to the updated user repository contract.
+
+18. **migrations/000004_add_password_hash_to_users**
+
+    * Added the `password_hash` column to the `users` table.
+    * Allowed null values to preserve compatibility with existing user records.
+    * Added a check constraint preventing non-null password hashes from being blank.
+    * Added the corresponding down migration to remove the column.
+
+19. **go.mod and go.sum**
+
+    * Added `golang.org/x/crypto` as a direct dependency for bcrypt password handling.
+    * Updated the indirect `golang.org/x/sync` and `golang.org/x/text` dependencies.
+    * Regenerated dependency checksums.
+
+### Conclusion
+
+The API now provides an application-backed `POST /users` registration endpoint with input validation, email normalization, secure bcrypt password hashing, database persistence, and standardized JSON responses.
+
+The implementation establishes clear boundaries between HTTP transport, application logic, domain contracts, and infrastructure while adding focused unit, repository, and integration coverage for the registration workflow.
+
 
 ## 2026/07/18 - vol-02/cap10e
 

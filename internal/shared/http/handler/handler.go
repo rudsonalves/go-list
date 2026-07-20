@@ -6,7 +6,10 @@ import (
 	sharederrors "github.com/rudsonalves/go-list/internal/shared/errors"
 )
 
-type AppHandler func(w http.ResponseWriter, r *http.Request) error
+type AppHandler func(
+	w http.ResponseWriter,
+	r *http.Request,
+) error
 
 func Handle(fn AppHandler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

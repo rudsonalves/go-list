@@ -1,9 +1,18 @@
 package main
 
-import httphandler "github.com/rudsonalves/go-list/internal/shared/http/handler"
+import (
+	httphandler "github.com/rudsonalves/go-list/internal/shared/http/handler"
+	usertransport "github.com/rudsonalves/go-list/internal/users/transport"
+)
 
-func registerPublicRoutes(router routeRegister) {
-	router.Handle("POST /users", httphandler.Handle(createUser))
+func registerPublicRoutes(
+	router routeRegister,
+	userHandler *usertransport.Handler,
+) {
+	router.Handle(
+		"POST /users",
+		httphandler.Handle(userHandler.Register),
+	)
 }
 
 func registerAuthenticatedRoutes(router routeRegister) {
