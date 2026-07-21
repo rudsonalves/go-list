@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	authdomain "github.com/rudsonalves/go-list/internal/auth/domain"
 	sharederrors "github.com/rudsonalves/go-list/internal/shared/errors"
 	usersapp "github.com/rudsonalves/go-list/internal/users/application"
 	userdomain "github.com/rudsonalves/go-list/internal/users/domain"
@@ -30,6 +31,7 @@ func TestAuthServiceLogin(t *testing.T) {
 			context.Background(),
 			"ada@example.com",
 			"secure123",
+			"golist-mobile",
 		)
 		if err != nil {
 			t.Fatalf("Login() unexpected error: %v", err)
@@ -47,6 +49,9 @@ func TestAuthServiceLogin(t *testing.T) {
 		if issuer.userID != userID {
 			t.Fatalf("Issue userID = %s, want %s", issuer.userID, userID)
 		}
+		if issuer.clientID != "golist-mobile" {
+			t.Fatalf("Issue clientID = %q, want %q", issuer.clientID, "golist-mobile")
+		}
 		if result.AccessToken != "jwt-token" {
 			t.Fatalf("AccessToken = %q, want %q", result.AccessToken, "jwt-token")
 		}
@@ -60,7 +65,12 @@ func TestAuthServiceLogin(t *testing.T) {
 		issuer := &stubTokenIssuer{}
 		svc := NewAuthService(authenticator, issuer)
 
-		_, err := svc.Login(context.Background(), "ada@example.com", "wrong-password")
+		_, err := svc.Login(
+			context.Background(),
+			"ada@example.com",
+			"wrong-password",
+			"golist-mobile",
+		)
 		if err == nil {
 			t.Fatal("Login() expected error, got nil")
 		}
@@ -93,7 +103,12 @@ func TestAuthServiceLogin(t *testing.T) {
 		issuer := &stubTokenIssuer{}
 		svc := NewAuthService(authenticator, issuer)
 
-		_, err := svc.Login(context.Background(), "ada@example.com", "secure123")
+		_, err := svc.Login(
+			context.Background(),
+			"ada@example.com",
+			"secure123",
+			"golist-mobile",
+		)
 		if !errors.Is(err, authErr) {
 			t.Fatalf("Login() error = %v, want wrapped %v", err, authErr)
 		}
@@ -110,7 +125,12 @@ func TestAuthServiceLogin(t *testing.T) {
 		issuer := &stubTokenIssuer{err: issueErr}
 		svc := NewAuthService(authenticator, issuer)
 
-		_, err := svc.Login(context.Background(), "ada@example.com", "secure123")
+		_, err := svc.Login(
+			context.Background(),
+			"ada@example.com",
+			"secure123",
+			"golist-mobile",
+		)
 		if err == nil {
 			t.Fatal("Login() expected error, got nil")
 		}
@@ -119,6 +139,38 @@ func TestAuthServiceLogin(t *testing.T) {
 		}
 		if !errors.Is(err, issueErr) {
 			t.Fatal("error should wrap issuer error")
+		}
+	})
+
+	t.Run("client not allowed becomes unauthorized app error", func(t *testing.T) {
+		authenticator := &stubCredentialAuthenticator{
+			result: userdomain.User{ID: uuid.New()},
+		}
+		issuer := &stubTokenIssuer{err: authdomain.ErrClientNotAllowed}
+		svc := NewAuthService(authenticator, issuer)
+
+		_, err := svc.Login(
+			context.Background(),
+			"ada@example.com",
+			"secure123",
+			"unknown-client",
+		)
+		if err == nil {
+			t.Fatal("Login() expected error, got nil")
+		}
+
+		appErr, ok := err.(*sharederrors.AppError)
+		if !ok {
+			t.Fatalf("error type = %T, want *AppError", err)
+		}
+		if appErr.Code != sharederrors.ErrCodeUnauthorized {
+			t.Fatalf("AppError.Code = %q, want %q", appErr.Code, sharederrors.ErrCodeUnauthorized)
+		}
+		if appErr.Message != "client not allowed" {
+			t.Fatalf("AppError.Message = %q, want %q", appErr.Message, "client not allowed")
+		}
+		if !errors.Is(err, authdomain.ErrClientNotAllowed) {
+			t.Fatal("error should wrap authdomain.ErrClientNotAllowed")
 		}
 	})
 }
@@ -148,11 +200,16 @@ type stubTokenIssuer struct {
 	expiresAt  time.Time
 	err        error
 	userID     uuid.UUID
+	clientID   string
 	issueCalls int
 }
 
-func (s *stubTokenIssuer) Issue(userID uuid.UUID) (string, time.Time, error) {
+func (s *stubTokenIssuer) Issue(
+	userID uuid.UUID,
+	clientID string,
+) (string, time.Time, error) {
 	s.userID = userID
+	s.clientID = clientID
 	s.issueCalls++
 	if s.err != nil {
 		return "", time.Time{}, s.err

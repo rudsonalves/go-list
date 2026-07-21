@@ -13,6 +13,7 @@ import (
 type LoginRequest struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
+	ClientID string `json:"client_id"`
 }
 
 type LoginResponse struct {
@@ -45,6 +46,7 @@ func (h *Handler) Login(
 		r.Context(),
 		request.Email,
 		request.Password,
+		request.ClientID,
 	)
 	if err != nil {
 		return err

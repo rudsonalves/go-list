@@ -43,7 +43,7 @@ func TestAuthLoginRouteIsPublicAndReturnsExpectedEnvelope(t *testing.T) {
 	request := httptest.NewRequest(
 		http.MethodPost,
 		"/auth/login",
-		bytes.NewBufferString(`{"email":"ada@example.com","password":"secure123"}`),
+		bytes.NewBufferString(`{"email":"ada@example.com","password":"secure123","client_id":"golist-swagger"}`),
 	)
 
 	handler.ServeHTTP(recorder, request)
@@ -62,6 +62,9 @@ func TestAuthLoginRouteIsPublicAndReturnsExpectedEnvelope(t *testing.T) {
 	}
 	if authenticator.password != "secure123" {
 		t.Fatalf("Authenticate password = %q, want %q", authenticator.password, "secure123")
+	}
+	if issuer.clientID != "golist-swagger" {
+		t.Fatalf("Issue clientID = %q, want %q", issuer.clientID, "golist-swagger")
 	}
 
 	var body map[string]map[string]any
@@ -106,11 +109,14 @@ type routeTokenIssuer struct {
 	token     string
 	expiresAt time.Time
 	err       error
+	clientID  string
 }
 
 func (s *routeTokenIssuer) Issue(
 	_ uuid.UUID,
+	clientID string,
 ) (string, time.Time, error) {
+	s.clientID = clientID
 	if s.err != nil {
 		return "", time.Time{}, s.err
 	}

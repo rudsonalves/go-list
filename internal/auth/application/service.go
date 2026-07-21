@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	authdomain "github.com/rudsonalves/go-list/internal/auth/domain"
 	sharederrors "github.com/rudsonalves/go-list/internal/shared/errors"
 	usersApp "github.com/rudsonalves/go-list/internal/users/application"
 	userDomain "github.com/rudsonalves/go-list/internal/users/domain"
@@ -28,6 +29,7 @@ type CredentialAuthenticator interface {
 type TokenIssuer interface {
 	Issue(
 		userID uuid.UUID,
+		clientID string,
 	) (string, time.Time, error)
 }
 
@@ -50,6 +52,7 @@ func (s *AuthService) Login(
 	ctx context.Context,
 	email string,
 	password string,
+	clientID string,
 ) (LoginResult, error) {
 	user, err := s.users.Authenticate(
 		ctx,
@@ -66,7 +69,16 @@ func (s *AuthService) Login(
 		return LoginResult{}, err
 	}
 
-	accessToken, expiresAt, err := s.tokens.Issue(user.ID)
+	accessToken, expiresAt, err := s.tokens.Issue(
+		user.ID,
+		clientID,
+	)
+	if errors.Is(err, authdomain.ErrClientNotAllowed) {
+		return LoginResult{}, sharederrors.NewUnauthorized(
+			"client not allowed",
+			err,
+		)
+	}
 	if err != nil {
 		return LoginResult{}, fmt.Errorf(
 			"issue access token: %w",

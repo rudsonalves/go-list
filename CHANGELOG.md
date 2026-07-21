@@ -1,5 +1,119 @@
 # Changelog
 
+## 2026/07/21 - vol-02/cap11f
+
+This update introduces client identification and allowlisting into the JWT authentication flow. Login requests now declare the client application requesting access, and access tokens are issued only for clients explicitly configured by the API.
+
+The change extends environment configuration, JWT claims, token issuance and validation, HTTP transport, application services, and automated tests. It also adds protections against unknown clients without exposing the configured allowlist in API responses.
+
+1. **Environment example files**
+
+   * Added the `JWT_CLIENT_IDS` variable to the development, staging, and production environment examples.
+   * Configured `golist-mobile` and `golist-swagger` as the example allowed JWT clients.
+   * Added JWT configuration sections to the staging and production examples.
+   * Added descriptive sections for database and connection-pool settings.
+   * Changed the active development CORS origin from `http://localhost:5173` to `http://localhost:8081`, while retaining the previous origin as a commented reference.
+
+2. **`internal/bootstrap/config.go`**
+
+   * Extended `JWTConfig` with the `ClientIDs` allowlist.
+   * Added validation requiring at least one configured JWT client.
+   * Rejected empty client identifiers.
+   * Added duplicate detection after trimming surrounding whitespace.
+   * Added explicit configuration errors for missing, empty, or duplicated client IDs.
+
+3. **`internal/bootstrap/bootstrap.go`**
+
+   * Loaded allowed clients from the comma-separated `JWT_CLIENT_IDS` environment variable.
+   * Normalized configured client identifiers by trimming whitespace.
+   * Passed the resulting client allowlist into the JWT configuration used by the application.
+
+4. **`internal/bootstrap/bootstrap_test.go` and `internal/bootstrap/config_test.go`**
+
+   * Updated configuration fixtures and environment helpers to include `JWT_CLIENT_IDS`.
+   * Verified loading and normalization of comma-separated client identifiers.
+   * Added coverage for missing, empty, and duplicated JWT clients.
+   * Updated production, development, and environment-precedence tests to provide the required client configuration.
+
+5. **`cmd/main.go`**
+
+   * Passed the configured JWT client allowlist to `TokenServiceConfig`.
+   * Integrated client validation into the token service initialized during application startup.
+
+6. **`internal/auth/domain/errors.go`**
+
+   * Added `ErrClientNotAllowed` as the domain error returned when token issuance is requested for a client outside the configured allowlist.
+
+7. **`internal/auth/infrastructure/access_claims.go`**
+
+   * Introduced a dedicated `AccessClaims` type for JWT access tokens.
+   * Added the `client_id` custom claim alongside the standard registered JWT claims.
+   * Added a constructor that consistently initializes issuer, subject, audience, issue time, expiration time, and client identity.
+
+8. **`internal/auth/infrastructure/token_service.go`**
+
+   * Extended `TokenServiceConfig` and `TokenService` to store the allowed client identifiers.
+   * Copied the provided client slice during service initialization to prevent external mutation.
+   * Added client allowlist verification using `slices.Contains`.
+   * Updated token issuance to require a client ID.
+   * Rejected token requests for empty or unknown clients with `ErrClientNotAllowed`.
+   * Included the validated client ID in newly issued access-token claims.
+   * Updated token parsing to reject otherwise valid tokens whose `client_id` is missing or no longer allowed.
+   * Moved access-claim construction into the dedicated claims module.
+
+9. **`internal/auth/infrastructure/access_claims_test.go` and `internal/auth/infrastructure/token_service_test.go`**
+
+   * Added direct tests for access-claim construction and registered claim values.
+   * Verified that issued tokens contain the expected client identifier.
+   * Added tests for unknown and empty clients during token issuance.
+   * Added parsing tests for tokens with missing or unauthorized client identifiers.
+   * Verified defensive copying of configured client IDs.
+   * Updated existing token-service fixtures to include allowed clients.
+
+10. **`internal/auth/application/service.go`**
+
+    * Extended the `TokenIssuer` contract and `AuthService.Login` method to receive the requesting client ID.
+    * Forwarded the client identity from the login workflow to token issuance.
+    * Converted `ErrClientNotAllowed` into an unauthorized application error with the public message `client not allowed`.
+    * Preserved wrapping of the domain error for internal inspection.
+
+11. **`internal/auth/application/service_test.go`**
+
+    * Updated authentication-service tests to provide client identifiers.
+    * Verified propagation of the client ID to the token issuer.
+    * Added coverage for converting an unauthorized client into an `AppError` with the unauthorized error code.
+    * Confirmed that the resulting application error retains the original domain error.
+
+12. **`internal/auth/transport/http.go`**
+
+    * Added the `client_id` field to the login request DTO.
+    * Forwarded the client identifier from the decoded HTTP request into the authentication application service.
+
+13. **`internal/auth/transport/http_test.go`**
+
+    * Updated login request payloads to include `client_id`.
+    * Verified that the HTTP handler forwards the requested client to the token issuer.
+    * Added an unauthorized-client scenario returning HTTP `401 Unauthorized`.
+    * Verified that rejected-client responses do not disclose the configured client allowlist.
+    * Updated the integration-style login test to configure and use an allowed client.
+
+14. **`cmd/register_routes_test.go`**
+
+    * Updated the public login route test to include the Swagger client identifier.
+    * Extended the route-level token issuer stub to receive and record the client ID.
+    * Verified that the route forwards `golist-swagger` through the complete login flow.
+
+15. **`coverage.out`**
+
+    * Added the generated Go test coverage profile containing execution data for application, infrastructure, transport, bootstrap, middleware, repository, and command packages.
+
+### Conclusion
+
+The authentication flow now binds each access token to an explicitly allowed client application. Unknown or missing clients are rejected during issuance, while token validation also ensures that the embedded client remains authorized.
+
+This establishes a configurable client allowlist across all application environments and adds test coverage from configuration loading through the HTTP login endpoint, without exposing allowed client identifiers in error responses.
+
+
 ## 2026/07/21 - vol-02/cap11e
 
 This update introduces the initial API documentation structure for GoList, covering the currently operational user registration and authentication endpoints.

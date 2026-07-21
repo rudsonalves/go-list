@@ -3,25 +3,29 @@ package infrastructure
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
+	authdomain "github.com/rudsonalves/go-list/internal/auth/domain"
 )
 
 type TokenServiceConfig struct {
-	Secret   []byte
-	Issuer   string
-	Audience string
-	Lifetime time.Duration
+	Secret    []byte
+	Issuer    string
+	Audience  string
+	ClientIDs []string
+	Lifetime  time.Duration
 }
 
 type TokenService struct {
-	secret   []byte
-	issuer   string
-	audience string
-	lifetime time.Duration
-	now      func() time.Time
+	secret    []byte
+	issuer    string
+	audience  string
+	clientIDs []string
+	lifetime  time.Duration
+	now       func() time.Time
 }
 
 func NewTokenService(
@@ -38,33 +42,38 @@ func NewTokenService(
 	}
 
 	return &TokenService{
-		secret:   append([]byte(nil), config.Secret...),
-		issuer:   config.Issuer,
-		audience: config.Audience,
-		lifetime: config.Lifetime,
-		now:      time.Now,
+		secret:    append([]byte(nil), config.Secret...),
+		issuer:    config.Issuer,
+		audience:  config.Audience,
+		clientIDs: append([]string(nil), config.ClientIDs...),
+		lifetime:  config.Lifetime,
+		now:       time.Now,
 	}, nil
 }
 
-type AccessClaims struct {
-	jwt.RegisteredClaims
+func (s *TokenService) acceptsClient(clientID string) bool {
+	return slices.Contains(s.clientIDs, clientID)
 }
 
 func (s *TokenService) Issue(
 	userID uuid.UUID,
+	clientID string,
 ) (string, time.Time, error) {
+	if !s.acceptsClient(clientID) {
+		return "", time.Time{}, authdomain.ErrClientNotAllowed
+	}
+
 	now := s.now().UTC()
 	expiresAt := now.Add(s.lifetime)
 
-	claims := AccessClaims{
-		RegisteredClaims: jwt.RegisteredClaims{
-			Issuer:    s.issuer,
-			Subject:   userID.String(),
-			Audience:  jwt.ClaimStrings{s.audience},
-			IssuedAt:  jwt.NewNumericDate(now),
-			ExpiresAt: jwt.NewNumericDate(expiresAt),
-		},
-	}
+	claims := newAccessClaims(
+		userID,
+		clientID,
+		s.issuer,
+		s.audience,
+		now,
+		expiresAt,
+	)
 
 	token := jwt.NewWithClaims(
 		jwt.SigningMethodHS256,
@@ -106,6 +115,9 @@ func (s *TokenService) Parse(
 		jwt.WithLeeway(30*time.Second),
 	)
 	if err != nil || !token.Valid {
+		return uuid.Nil, ErrInvalidToken
+	}
+	if !s.acceptsClient(claims.ClientID) {
 		return uuid.Nil, ErrInvalidToken
 	}
 

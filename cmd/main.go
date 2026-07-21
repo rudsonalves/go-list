@@ -47,10 +47,11 @@ func main() {
 
 	tokenService, err := authinfra.NewTokenService(
 		authinfra.TokenServiceConfig{
-			Secret:   cfg.JWT.Secret,
-			Issuer:   cfg.JWT.Issuer,
-			Audience: cfg.JWT.Audience,
-			Lifetime: cfg.JWT.AccessTTL,
+			Secret:    cfg.JWT.Secret,
+			Issuer:    cfg.JWT.Issuer,
+			Audience:  cfg.JWT.Audience,
+			ClientIDs: cfg.JWT.ClientIDs,
+			Lifetime:  cfg.JWT.AccessTTL,
 		},
 	)
 	if err != nil {

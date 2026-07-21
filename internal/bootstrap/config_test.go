@@ -25,6 +25,7 @@ func TestConfig_validate(t *testing.T) {
 					Secret:    []byte("0123456789abcdef0123456789abcdef"),
 					Issuer:    "golist-test",
 					Audience:  "golist-clients",
+					ClientIDs: []string{"golist-mobile", "golist-swagger"},
 					AccessTTL: 15 * time.Minute,
 				},
 				Database: DBConfig{
@@ -210,6 +211,7 @@ func TestJWTConfig_validate(t *testing.T) {
 		Secret:    []byte("0123456789abcdef0123456789abcdef"),
 		Issuer:    "golist",
 		Audience:  "golist-clients",
+		ClientIDs: []string{"golist-mobile", "golist-swagger"},
 		AccessTTL: 15 * time.Minute,
 	}
 
@@ -257,6 +259,27 @@ func TestJWTConfig_validate(t *testing.T) {
 				c.AccessTTL = -1 * time.Second
 			},
 			errMsg: "JWT access TTL must be greater than zero",
+		},
+		{
+			name: "missing client IDs",
+			change: func(c *JWTConfig) {
+				c.ClientIDs = nil
+			},
+			errMsg: "JWT client IDs must be specified",
+		},
+		{
+			name: "empty client ID",
+			change: func(c *JWTConfig) {
+				c.ClientIDs = []string{"golist-mobile", " "}
+			},
+			errMsg: "JWT client IDs can't contain empty values",
+		},
+		{
+			name: "duplicate client ID",
+			change: func(c *JWTConfig) {
+				c.ClientIDs = []string{"golist-mobile", " golist-mobile "}
+			},
+			errMsg: "duplicate JWT client ID: \"golist-mobile\"",
 		},
 	}
 

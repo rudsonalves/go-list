@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/joho/godotenv"
@@ -99,6 +100,10 @@ func LoadConfig(opt Options) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	clientIDs := strings.Split(os.Getenv("JWT_CLIENT_IDS"), ",")
+	for i := range clientIDs {
+		clientIDs[i] = strings.TrimSpace(clientIDs[i])
+	}
 
 	cfg := Config{
 		Environment:   env,
@@ -117,6 +122,7 @@ func LoadConfig(opt Options) (Config, error) {
 			Secret:    secret,
 			Issuer:    os.Getenv("JWT_ISSUER"),
 			Audience:  os.Getenv("JWT_AUDIENCE"),
+			ClientIDs: clientIDs,
 			AccessTTL: accessTTL,
 		},
 	}

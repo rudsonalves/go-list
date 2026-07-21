@@ -174,6 +174,7 @@ var loadConfigEnvKeys = []string{
 	"JWT_SECRET_BASE64",
 	"JWT_ISSUER",
 	"JWT_AUDIENCE",
+	"JWT_CLIENT_IDS",
 	"JWT_ACCESS_TTL_SECONDS",
 }
 
@@ -181,6 +182,7 @@ const (
 	testJWTSecretBase64 = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
 	testJWTIssuer       = "golist-test"
 	testJWTAudience     = "golist-clients"
+	testJWTClientIDs    = "golist-mobile,golist-swagger"
 )
 
 // clearLoadConfigEnv unsets all env vars that LoadConfig reads and restores
@@ -431,8 +433,50 @@ func TestLoadConfig(t *testing.T) {
 		if cfg.JWT.Audience != testJWTAudience {
 			t.Errorf("JWT.Audience = %q, want %q", cfg.JWT.Audience, testJWTAudience)
 		}
+		if got, want := strings.Join(cfg.JWT.ClientIDs, ","), testJWTClientIDs; got != want {
+			t.Errorf("JWT.ClientIDs = %q, want %q", got, want)
+		}
 		if cfg.JWT.AccessTTL != 1200*time.Second {
 			t.Errorf("JWT.AccessTTL = %v, want %v", cfg.JWT.AccessTTL, 1200*time.Second)
+		}
+	})
+
+	t.Run("loads and normalizes JWT client IDs", func(t *testing.T) {
+		clearLoadConfigEnv(t)
+		envFile := writeEnvironmentFile(
+			t,
+			"APP_ENV=dev\nDATABASE_URL=postgres://golist:secret@localhost:5432/golist\nJWT_CLIENT_IDS= golist-mobile , golist-swagger \n",
+		)
+
+		cfg, err := LoadConfig(Options{Environment: EnvDevelopment, EnvFile: envFile})
+		if err != nil {
+			t.Fatalf("LoadConfig() unexpected error: %v", err)
+		}
+
+		want := []string{"golist-mobile", "golist-swagger"}
+		if len(cfg.JWT.ClientIDs) != len(want) {
+			t.Fatalf("JWT.ClientIDs = %v, want %v", cfg.JWT.ClientIDs, want)
+		}
+		for i := range want {
+			if cfg.JWT.ClientIDs[i] != want[i] {
+				t.Fatalf("JWT.ClientIDs[%d] = %q, want %q", i, cfg.JWT.ClientIDs[i], want[i])
+			}
+		}
+	})
+
+	t.Run("rejects empty JWT client IDs", func(t *testing.T) {
+		clearLoadConfigEnv(t)
+		envFile := writeEnvironmentFile(
+			t,
+			"APP_ENV=dev\nDATABASE_URL=postgres://golist:secret@localhost:5432/golist\nJWT_CLIENT_IDS=\n",
+		)
+
+		_, err := LoadConfig(Options{Environment: EnvDevelopment, EnvFile: envFile})
+		if err == nil {
+			t.Fatal("LoadConfig() expected error, got nil")
+		}
+		if !strings.Contains(err.Error(), "JWT client IDs can't contain empty values") {
+			t.Fatalf("LoadConfig() error = %q, want client ID validation", err)
 		}
 	})
 
@@ -479,6 +523,7 @@ func TestLoadConfig(t *testing.T) {
 		envContent += "JWT_SECRET_BASE64=" + testJWTSecretBase64 + "\n"
 		envContent += "JWT_ISSUER=" + testJWTIssuer + "\n"
 		envContent += "JWT_AUDIENCE=" + testJWTAudience + "\n"
+		envContent += "JWT_CLIENT_IDS=" + testJWTClientIDs + "\n"
 		if err := os.WriteFile(".env.prod", []byte(envContent), 0600); err != nil {
 			t.Fatalf("failed to write .env.prod: %v", err)
 		}
@@ -531,6 +576,7 @@ func TestLoadConfig(t *testing.T) {
 		envContent += "JWT_SECRET_BASE64=" + testJWTSecretBase64 + "\n"
 		envContent += "JWT_ISSUER=" + testJWTIssuer + "\n"
 		envContent += "JWT_AUDIENCE=" + testJWTAudience + "\n"
+		envContent += "JWT_CLIENT_IDS=" + testJWTClientIDs + "\n"
 		if err := os.WriteFile(".env.dev", []byte(envContent), 0600); err != nil {
 			t.Fatalf("failed to write .env.dev: %v", err)
 		}
@@ -602,6 +648,7 @@ func TestLoadConfig(t *testing.T) {
 		t.Setenv("JWT_SECRET_BASE64", testJWTSecretBase64)
 		t.Setenv("JWT_ISSUER", testJWTIssuer)
 		t.Setenv("JWT_AUDIENCE", testJWTAudience)
+		t.Setenv("JWT_CLIENT_IDS", testJWTClientIDs)
 		envFile := filepath.Join(t.TempDir(), ".env.prod")
 		if err := os.WriteFile(envFile, []byte("APP_ENV=prod\n"), 0600); err != nil {
 			t.Fatalf("failed to write environment file: %v", err)
@@ -647,6 +694,9 @@ func writeEnvironmentFile(t *testing.T, content string) string {
 	}
 	if !strings.Contains(content, "JWT_AUDIENCE=") {
 		content += "JWT_AUDIENCE=" + testJWTAudience + "\n"
+	}
+	if !strings.Contains(content, "JWT_CLIENT_IDS=") {
+		content += "JWT_CLIENT_IDS=" + testJWTClientIDs + "\n"
 	}
 
 	path := filepath.Join(t.TempDir(), ".env")

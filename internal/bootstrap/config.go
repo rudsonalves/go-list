@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -11,6 +12,7 @@ type JWTConfig struct {
 	Secret    []byte
 	Issuer    string
 	Audience  string
+	ClientIDs []string
 	AccessTTL time.Duration
 }
 
@@ -27,6 +29,22 @@ func (c JWTConfig) validate() error {
 	if c.AccessTTL <= 0 {
 		return errors.New("JWT access TTL must be greater than zero")
 	}
+	if len(c.ClientIDs) == 0 {
+		return errors.New("JWT client IDs must be specified")
+	}
+
+	seen := make(map[string]struct{}, len(c.ClientIDs))
+	for _, clientID := range c.ClientIDs {
+		normalized := strings.TrimSpace(clientID)
+		if normalized == "" {
+			return errors.New("JWT client IDs can't contain empty values")
+		}
+		if _, exists := seen[normalized]; exists {
+			return fmt.Errorf("duplicate JWT client ID: %q", normalized)
+		}
+		seen[normalized] = struct{}{}
+	}
+
 	return nil
 }
 

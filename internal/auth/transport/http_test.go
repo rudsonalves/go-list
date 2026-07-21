@@ -7,11 +7,13 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/rudsonalves/go-list/internal/auth/application"
+	authdomain "github.com/rudsonalves/go-list/internal/auth/domain"
 	authinfra "github.com/rudsonalves/go-list/internal/auth/infrastructure"
 	sharederrors "github.com/rudsonalves/go-list/internal/shared/errors"
 	httphandler "github.com/rudsonalves/go-list/internal/shared/http/handler"
@@ -69,7 +71,7 @@ func TestHandlerLogin(t *testing.T) {
 		request := httptest.NewRequest(
 			http.MethodPost,
 			"/auth/login",
-			bytes.NewBufferString(`{"email":"ada@example.com","password":"secure123"}`),
+			bytes.NewBufferString(`{"email":"ada@example.com","password":"secure123","client_id":"golist-mobile"}`),
 		)
 
 		httphandler.Handle(h.Login).ServeHTTP(recorder, request)
@@ -82,6 +84,9 @@ func TestHandlerLogin(t *testing.T) {
 		}
 		if authenticator.password != "secure123" {
 			t.Fatalf("Authenticate password = %q, want %q", authenticator.password, "secure123")
+		}
+		if issuer.clientID != "golist-mobile" {
+			t.Fatalf("Issue clientID = %q, want %q", issuer.clientID, "golist-mobile")
 		}
 
 		var body map[string]map[string]any
@@ -126,7 +131,7 @@ func TestHandlerLogin(t *testing.T) {
 		request := httptest.NewRequest(
 			http.MethodPost,
 			"/auth/login",
-			bytes.NewBufferString(`{"email":"ada@example.com","password":"secure123"}`),
+			bytes.NewBufferString(`{"email":"ada@example.com","password":"secure123","client_id":"golist-mobile"}`),
 		)
 
 		httphandler.Handle(h.Login).ServeHTTP(recorder, request)
@@ -150,7 +155,7 @@ func TestHandlerLogin(t *testing.T) {
 		request := httptest.NewRequest(
 			http.MethodPost,
 			"/auth/login",
-			bytes.NewBufferString(`{"email":"ada@example.com","password":"secure123"}`),
+			bytes.NewBufferString(`{"email":"ada@example.com","password":"secure123","client_id":"golist-mobile"}`),
 		)
 
 		httphandler.Handle(h.Login).ServeHTTP(recorder, request)
@@ -178,7 +183,7 @@ func TestHandlerLogin(t *testing.T) {
 		request := httptest.NewRequest(
 			http.MethodPost,
 			"/auth/login",
-			bytes.NewBufferString(`{"email":"ada@example.com","password":"wrong"}`),
+			bytes.NewBufferString(`{"email":"ada@example.com","password":"wrong","client_id":"golist-mobile"}`),
 		)
 
 		httphandler.Handle(h.Login).ServeHTTP(recorder, request)
@@ -210,6 +215,47 @@ func TestHandlerLogin(t *testing.T) {
 			)
 		}
 	})
+
+	t.Run("client not allowed becomes 401 without exposing allowed clients", func(t *testing.T) {
+		authenticator := &stubAuthUserAuthenticator{
+			result: userdomain.User{ID: uuid.New()},
+		}
+		issuer := &stubAuthTokenIssuer{err: authdomain.ErrClientNotAllowed}
+		h := newLoginTestHandler(authenticator, issuer)
+
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(
+			http.MethodPost,
+			"/auth/login",
+			bytes.NewBufferString(`{"email":"ada@example.com","password":"secure123","client_id":"unknown-client"}`),
+		)
+
+		httphandler.Handle(h.Login).ServeHTTP(recorder, request)
+
+		if recorder.Code != http.StatusUnauthorized {
+			t.Fatalf("status = %d, want %d", recorder.Code, http.StatusUnauthorized)
+		}
+
+		var body struct {
+			Error struct {
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		if err := json.NewDecoder(recorder.Body).Decode(&body); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		if body.Error.Code != sharederrors.ErrCodeUnauthorized {
+			t.Fatalf("error.code = %q, want %q", body.Error.Code, sharederrors.ErrCodeUnauthorized)
+		}
+		if body.Error.Message != "client not allowed" {
+			t.Fatalf("error.message = %q, want %q", body.Error.Message, "client not allowed")
+		}
+		if strings.Contains(recorder.Body.String(), "golist-mobile") ||
+			strings.Contains(recorder.Body.String(), "golist-swagger") {
+			t.Fatal("response should not expose allowed client IDs")
+		}
+	})
 }
 
 func TestHandlerLoginWithRealServices(t *testing.T) {
@@ -231,10 +277,11 @@ func TestHandlerLoginWithRealServices(t *testing.T) {
 	)
 	tokenService, err := authinfra.NewTokenService(
 		authinfra.TokenServiceConfig{
-			Secret:   []byte("0123456789abcdef0123456789abcdef"),
-			Issuer:   "golist-test",
-			Audience: "golist-clients",
-			Lifetime: 15 * time.Minute,
+			Secret:    []byte("0123456789abcdef0123456789abcdef"),
+			Issuer:    "golist-test",
+			Audience:  "golist-clients",
+			ClientIDs: []string{"golist-mobile"},
+			Lifetime:  15 * time.Minute,
 		},
 	)
 	if err != nil {
@@ -249,7 +296,7 @@ func TestHandlerLoginWithRealServices(t *testing.T) {
 	request := httptest.NewRequest(
 		http.MethodPost,
 		"/auth/login",
-		bytes.NewBufferString(`{"email":"ADA@EXAMPLE.COM","password":"secure123"}`),
+		bytes.NewBufferString(`{"email":"ADA@EXAMPLE.COM","password":"secure123","client_id":"golist-mobile"}`),
 	)
 
 	httphandler.Handle(handler.Login).ServeHTTP(recorder, request)
@@ -305,6 +352,7 @@ type stubAuthTokenIssuer struct {
 	token     string
 	expiresAt time.Time
 	err       error
+	clientID  string
 }
 
 type loginUserRepository struct {
@@ -334,7 +382,9 @@ func (r *loginUserRepository) FindByEmail(
 
 func (s *stubAuthTokenIssuer) Issue(
 	_ uuid.UUID,
+	clientID string,
 ) (string, time.Time, error) {
+	s.clientID = clientID
 	if s.err != nil {
 		return "", time.Time{}, s.err
 	}
