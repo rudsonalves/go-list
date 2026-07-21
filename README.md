@@ -17,6 +17,10 @@ O domínio central inclui:
 ## Documentação
 
 - Documento principal do projeto: docs/projeto.md
+- Documentação da API (Markdown): docs/api.md
+- API documentation (English): docs/api.en.md
+- Swagger/OpenAPI (login e cadastro): docs/swagger/openapi.yaml
+- Guia de uso do Swagger: docs/swagger/README.md
 - Guia operacional para agentes de IA: AGENTS.md
 
 ## Direção Arquitetural

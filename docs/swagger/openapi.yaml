@@ -1,0 +1,353 @@
+openapi: 3.0.3
+info:
+  title: GoList API
+  version: 0.1.0
+  description: |
+    Documentação inicial da API GoList com foco nos endpoints funcionais:
+    - cadastro de usuário
+    - login
+
+servers:
+  - url: http://localhost:{port}
+    description: Ambiente local
+    variables:
+      port:
+        default: "8080"
+
+tags:
+  - name: Users
+    description: Operações de usuários
+  - name: Auth
+    description: Autenticação
+
+paths:
+  /users:
+    post:
+      tags:
+        - Users
+      summary: Criar usuário
+      description: Cria um novo usuário e retorna os dados públicos no envelope `data`.
+      parameters:
+        - $ref: "#/components/parameters/XRequestID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateUserRequest"
+            examples:
+              default:
+                value:
+                  name: Ada Lovelace
+                  email: ada@example.com
+                  password: secure123
+      responses:
+        "201":
+          description: Usuário criado com sucesso
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateUserResponse"
+              examples:
+                default:
+                  value:
+                    data:
+                      id: 9764ef1d-ae2e-4ba2-a92a-d81a7d4894aa
+                      name: Ada Lovelace
+                      email: ada@example.com
+        "400":
+          description: Requisição inválida (JSON inválido ou validação)
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                invalid_json:
+                  value:
+                    error:
+                      code: BAD_REQUEST
+                      message: invalid request body
+                      request_id: 9f94db2e0fbe67a03f3e3f4a8f8b2c8f
+                validation_error:
+                  value:
+                    error:
+                      code: BAD_REQUEST
+                      message: invalid input
+                      request_id: 9f94db2e0fbe67a03f3e3f4a8f8b2c8f
+                      details:
+                        - field: email
+                          message: invalid email format
+                        - field: password
+                          message: password must be at least 8 characters
+        "409":
+          description: E-mail já cadastrado
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                email_conflict:
+                  value:
+                    error:
+                      code: CONFLICT
+                      message: email already exists
+                      request_id: 9f94db2e0fbe67a03f3e3f4a8f8b2c8f
+        "500":
+          description: Erro interno do servidor
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                internal_error:
+                  value:
+                    error:
+                      code: INTERNAL_ERROR
+                      message: Erro interno do servidor.
+                      request_id: 9f94db2e0fbe67a03f3e3f4a8f8b2c8f
+
+  /auth/login:
+    post:
+      tags:
+        - Auth
+      summary: Login
+      description: Autentica usuário por e-mail e senha e retorna token Bearer no envelope `data`.
+      parameters:
+        - $ref: "#/components/parameters/XRequestID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+            examples:
+              default:
+                value:
+                  email: ada@example.com
+                  password: secure123
+      responses:
+        "200":
+          description: Login efetuado com sucesso
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+              examples:
+                default:
+                  value:
+                    data:
+                      access_token: access.jwt.token
+                      token_type: Bearer
+                      expires_in: 900
+        "400":
+          description: Requisição inválida (JSON inválido)
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                invalid_json:
+                  value:
+                    error:
+                      code: BAD_REQUEST
+                      message: invalid request body
+                      request_id: 9f94db2e0fbe67a03f3e3f4a8f8b2c8f
+        "401":
+          description: Credenciais inválidas
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestID"
+            WWW-Authenticate:
+              description: Challenge Bearer
+              schema:
+                type: string
+                example: Bearer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                invalid_credentials:
+                  value:
+                    error:
+                      code: UNAUTHORIZED
+                      message: invalid email or password
+                      request_id: 9f94db2e0fbe67a03f3e3f4a8f8b2c8f
+        "500":
+          description: Erro interno do servidor
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              examples:
+                internal_error:
+                  value:
+                    error:
+                      code: INTERNAL_ERROR
+                      message: Erro interno do servidor.
+                      request_id: 9f94db2e0fbe67a03f3e3f4a8f8b2c8f
+
+components:
+  parameters:
+    XRequestID:
+      name: X-Request-ID
+      in: header
+      required: false
+      description: Identificador da requisição. Se não enviado, a API gera automaticamente.
+      schema:
+        type: string
+
+  headers:
+    XRequestID:
+      description: Identificador único da requisição.
+      schema:
+        type: string
+
+  schemas:
+    CreateUserRequest:
+      type: object
+      required:
+        - name
+        - email
+        - password
+      properties:
+        name:
+          type: string
+          minLength: 1
+          description: Nome do usuário.
+        email:
+          type: string
+          format: email
+          description: E-mail do usuário.
+        password:
+          type: string
+          minLength: 8
+          maxLength: 72
+          description: Senha em texto plano.
+
+    CreateUserResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          $ref: "#/components/schemas/UserPublic"
+
+    UserPublic:
+      type: object
+      required:
+        - id
+        - name
+        - email
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        email:
+          type: string
+          format: email
+
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+
+    LoginResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          $ref: "#/components/schemas/LoginData"
+
+    LoginData:
+      type: object
+      required:
+        - access_token
+        - token_type
+        - expires_in
+      properties:
+        access_token:
+          type: string
+          description: JWT de acesso.
+        token_type:
+          type: string
+          example: Bearer
+        expires_in:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Tempo restante de validade do token em segundos.
+
+    ErrorResponse:
+      type: object
+      required:
+        - error
+      properties:
+        error:
+          $ref: "#/components/schemas/ErrorBody"
+
+    ErrorBody:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+          enum:
+            - BAD_REQUEST
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - INTERNAL_ERROR
+        message:
+          type: string
+        request_id:
+          type: string
+        details:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldError"
+
+    FieldError:
+      type: object
+      required:
+        - field
+        - message
+      properties:
+        field:
+          type: string
+        message:
+          type: string

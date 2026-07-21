@@ -25,7 +25,7 @@ DIFF_FILE ?= $(HOME)/diff
 .PHONY: help setup env-check db-up db-down db-status db-logs db-shell db-reset \
 	db-setup mod-init tidy fmt vet lint test test-race build run \
 	clean check migrate migrate-up migrate-down migrate-version migrate-create \
-	migration-create \
+	migration-create swagger-up swagger-down swagger-logs \
 	commit diff push pull gitlog pullmain gh-pr-create gh-pr-view gh-pr-checkout \
 	dev stag prod
 
@@ -199,6 +199,17 @@ migrate-create: ## Create migration files (usage: make migrate-create NAME=creat
 	migrate create -ext sql -dir $(MIGRATIONS_DIR) -seq "$$name"
 
 migration-create: migrate-create ## Alias for migrate-create
+
+# API documentation
+swagger-up: env-check ## Start Swagger UI at http://localhost:8081
+	@$(COMPOSE) up -d swagger-ui
+	@echo "Swagger UI: http://localhost:8081"
+
+swagger-down: env-check ## Stop and remove the Swagger UI container
+	@$(COMPOSE) rm -f -s swagger-ui
+
+swagger-logs: env-check ## Follow Swagger UI logs
+	@$(COMPOSE) logs -f swagger-ui
 
 # Git and workflow
 commit: ## Commit using the file defined in COMMIT_MSG_FILE

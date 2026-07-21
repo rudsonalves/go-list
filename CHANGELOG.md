@@ -1,5 +1,97 @@
 # Changelog
 
+## 2026/07/21 - vol-02/cap11e
+
+This update introduces the initial API documentation structure for GoList, covering the currently operational user registration and authentication endpoints.
+
+The change set adds bilingual Markdown documentation, an OpenAPI specification, and a containerized Swagger UI environment. It also records the current CORS limitation that prevents the web frontend and Swagger UI from being authorized simultaneously during development.
+
+1. **Makefile**
+
+   * Added `swagger-up` to start the Swagger UI service and expose it at `http://localhost:8081`.
+   * Added `swagger-down` to stop and remove the Swagger UI container.
+   * Added `swagger-logs` to follow the service logs.
+   * Registered the new Swagger commands as phony targets.
+
+2. **docker-compose.yml**
+
+   * Added a `swagger-ui` service based on `swaggerapi/swagger-ui:v5.31.0`.
+   * Exposed the Swagger UI locally through `127.0.0.1:8081`.
+   * Mounted `docs/swagger/openapi.yaml` inside the container in read-only mode.
+   * Configured Swagger UI to load the mounted OpenAPI specification automatically.
+   * Assigned the service to the `docs` profile so it is not started with the project’s default services.
+
+3. **docs/swagger/openapi.yaml**
+
+   * Added the initial OpenAPI 3.0.3 specification for the GoList API.
+   * Documented the local API server with a configurable port.
+   * Added `Users` and `Auth` operation groups.
+   * Documented `POST /users`, including:
+
+     * request body and validation constraints;
+     * successful user creation response;
+     * invalid JSON and validation errors;
+     * duplicate email conflicts;
+     * internal server errors.
+   * Documented `POST /auth/login`, including:
+
+     * credentials request body;
+     * Bearer token response;
+     * invalid request errors;
+     * invalid credential responses;
+     * the `WWW-Authenticate` response header;
+     * internal server errors.
+   * Added reusable schemas for user creation, public user data, login data, standard error envelopes, and field validation errors.
+   * Added reusable definitions for the `X-Request-ID` request and response headers.
+   * Registered the standard API error codes currently represented by the application.
+
+4. **docs/swagger/README.md**
+
+   * Added instructions for viewing the OpenAPI specification through the local Swagger UI service.
+   * Documented the Makefile commands used to start, inspect, and stop Swagger UI.
+   * Added an alternative workflow using the web-based Swagger Editor.
+   * Clarified the current documentation scope and the standard success, error, and request ID conventions.
+   * Documented that the Swagger container does not modify the Go application or introduce application dependencies.
+
+5. **docs/api.md**
+
+   * Added functional API documentation in Portuguese.
+   * Documented the local base URL and the currently supported endpoints.
+   * Described the standard `data` success envelope and `error` failure envelope.
+   * Documented `X-Request-ID` propagation and its optional presence in error bodies.
+   * Added request, response, validation, error, and `curl` examples for user registration.
+   * Added request, response, error, authentication header, and `curl` examples for login.
+   * Listed the standard error codes used by the API.
+   * Added references to the OpenAPI specification and Swagger usage guide.
+
+6. **docs/api.en.md**
+
+   * Added an English version of the functional API documentation.
+   * Mirrored the documented contracts, validation rules, response envelopes, errors, and command-line examples from the Portuguese documentation.
+   * Added English references to the OpenAPI specification and Swagger guide.
+
+7. **docs/pendencias.md**
+
+   * Added a project pending-items document.
+   * Recorded the current limitation of supporting only one configured CORS origin through `ALLOWED_ORIGIN`.
+   * Documented the impact of switching authorization between the web frontend and Swagger UI.
+   * Clarified that native mobile applications are not affected by browser CORS enforcement.
+   * Proposed support for an explicit list of allowed origins through an `ALLOWED_ORIGINS` configuration.
+   * Defined planned bootstrap, middleware, environment documentation, and test changes.
+   * Added completion criteria for multiple origins, preflight requests, unauthorized origins, and requests without an `Origin` header.
+
+8. **README.md**
+
+   * Expanded the documentation index with links to the Portuguese and English API references.
+   * Added references to the OpenAPI specification and Swagger usage guide.
+
+### Conclusion
+
+GoList now provides an initial, executable API documentation environment for user registration and login. Developers can inspect the contracts in Markdown or interact with them through a locally hosted Swagger UI.
+
+The update also makes the current single-origin CORS limitation explicit and defines the expected direction for supporting the frontend and API documentation interface simultaneously.
+
+
 ## 2026/07/20 - vol-02/cap11d
 
 Implemented the initial JWT-based authentication flow for the GoList API, introducing access-token generation, validation, login handling, and the required environment configuration.
