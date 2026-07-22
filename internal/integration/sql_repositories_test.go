@@ -55,7 +55,7 @@ func TestSQLRepositoriesFlow(t *testing.T) {
 		t.Fatalf("membership role = %q, want %q", membership.Role, listdomain.RoleOwner)
 	}
 
-	item, err := items.Create(ctx, list.ID, user.ID, "Café")
+	item, err := items.Create(ctx, list.ID, "Café", 1)
 	if err != nil {
 		t.Fatalf("create item: %v", err)
 	}
@@ -95,6 +95,30 @@ func TestSQLRepositoriesFlow(t *testing.T) {
 	_, err = items.Update(ctx, missingID, "inexistente", 1, itemdomain.ItemPending)
 	assertErrorIs(t, err, itemdomain.ErrItemNotFound)
 	assertErrorIs(t, items.Delete(ctx, missingID), itemdomain.ErrItemNotFound)
+}
+
+func TestAuthorizationIsScopedToEachList(t *testing.T) {
+	db := openMigratedTestDatabase(t)
+	ctx := context.Background()
+	lists := listinfra.NewSQLListRepository(db)
+	authorizer := listdomain.NewAuthorizer(listinfra.NewSQLMembershipRepository(db))
+
+	firstOwnerID := createUserFixture(t, db, "First Owner", "first-owner@example.test")
+	secondOwnerID := createUserFixture(t, db, "Second Owner", "second-owner@example.test")
+	firstList, err := lists.Create(ctx, firstOwnerID, "Primeira lista")
+	if err != nil {
+		t.Fatalf("create first list: %v", err)
+	}
+	secondList, err := lists.Create(ctx, secondOwnerID, "Segunda lista")
+	if err != nil {
+		t.Fatalf("create second list: %v", err)
+	}
+
+	if _, err := authorizer.Authorize(ctx, firstOwnerID, firstList.ID, listdomain.PermissionListRead); err != nil {
+		t.Fatalf("authorize owner in own list: %v", err)
+	}
+	_, err = authorizer.Authorize(ctx, firstOwnerID, secondList.ID, listdomain.PermissionListRead)
+	assertErrorIs(t, err, listdomain.ErrPermissionDenied)
 }
 
 func TestSQLListRepositoryCreateRollsBackWhenOwnerCreationFails(t *testing.T) {

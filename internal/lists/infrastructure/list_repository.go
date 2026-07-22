@@ -123,6 +123,62 @@ func (s *SQLListRepository) FindByID(
 	return list, nil
 }
 
+func (s *SQLListRepository) ListByMember(
+	ctx context.Context,
+	userID uuid.UUID,
+) ([]domain.ShoppingList, error) {
+	const query = `
+	SELECT l.id, l.name, l.created_at, l.updated_at
+		FROM shopping_lists AS l
+		JOIN memberships AS m ON m.list_id = l.id
+		WHERE m.user_id = $1
+		ORDER BY l.created_at, l.id
+	`
+
+	rows, err := s.db.QueryContext(
+		ctx,
+		query,
+		userID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"list lists for member %s: %w",
+			userID,
+			err,
+		)
+	}
+	defer rows.Close()
+
+	var lists []domain.ShoppingList
+	for rows.Next() {
+		var list domain.ShoppingList
+		if err := rows.Scan(
+			&list.ID,
+			&list.Name,
+			&list.CreatedAt,
+			&list.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf(
+				"scan list for member %s: %w",
+				userID,
+				err,
+			)
+		}
+
+		lists = append(lists, list)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf(
+			"iterate lists for member %s: %w",
+			userID,
+			err,
+		)
+	}
+
+	return lists, nil
+}
+
 func translateListError(err error) error {
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.ErrListNotFound

@@ -45,11 +45,53 @@ const (
 		DELETE FROM shopping_items
 		WHERE id = $1
 	`
+	findItemByIDQuery = `
+		SELECT
+			id, list_id, description, quantity, status,
+			created_at, updated_at
+		FROM shopping_items
+		WHERE id = $1
+	`
 )
+
+func TestItemStoreFindByID(t *testing.T) {
+	id := uuid.MustParse("650f1c8a-6dd8-420a-8c42-8f74677d90f9")
+	listID := uuid.MustParse("5b2f39cf-ef4b-4f38-8264-8ab6fec4599d")
+	createdAt := time.Date(2026, time.July, 18, 10, 0, 0, 0, time.UTC)
+
+	t.Run("finds item with list id", func(t *testing.T) {
+		store, mock := newMockItemStore(t)
+		mock.ExpectQuery(regexp.QuoteMeta(findItemByIDQuery)).WithArgs(id).
+			WillReturnRows(itemRows().AddRow(id, listID, "Coffee", 1, domain.ItemPending, createdAt, createdAt))
+		item, err := store.FindByID(context.Background(), id)
+		if err != nil {
+			t.Fatalf("FindByID() error = %v", err)
+		}
+		if item.ID != id || item.ListID != listID {
+			t.Fatalf("FindByID() item = %#v", item)
+		}
+	})
+
+	t.Run("reports missing item", func(t *testing.T) {
+		store, mock := newMockItemStore(t)
+		mock.ExpectQuery(regexp.QuoteMeta(findItemByIDQuery)).WithArgs(id).WillReturnError(sql.ErrNoRows)
+		_, err := store.FindByID(context.Background(), id)
+		if !errors.Is(err, domain.ErrItemNotFound) {
+			t.Fatalf("FindByID() error = %v, want %v", err, domain.ErrItemNotFound)
+		}
+	})
+
+	t.Run("preserves unexpected error", func(t *testing.T) {
+		store, mock := newMockItemStore(t)
+		cause := errors.New("query failed")
+		mock.ExpectQuery(regexp.QuoteMeta(findItemByIDQuery)).WithArgs(id).WillReturnError(cause)
+		_, err := store.FindByID(context.Background(), id)
+		assertItemError(t, err, cause, "consultar item "+id.String())
+	})
+}
 
 func TestItemStoreCreate(t *testing.T) {
 	listID := uuid.MustParse("5b2f39cf-ef4b-4f38-8264-8ab6fec4599d")
-	userID := uuid.MustParse("ce30d6a4-e6dc-4d80-8544-8d9a15b71d30")
 	createdAt := time.Date(2026, time.July, 18, 10, 0, 0, 0, time.UTC)
 	updatedAt := createdAt.Add(time.Minute)
 
@@ -61,7 +103,7 @@ func TestItemStoreCreate(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"status", "created_at", "updated_at"}).
 				AddRow(domain.ItemPending, createdAt, updatedAt))
 
-		item, err := store.Create(context.Background(), listID, userID, "Coffee")
+		item, err := store.Create(context.Background(), listID, "Coffee", 1)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
@@ -84,7 +126,7 @@ func TestItemStoreCreate(t *testing.T) {
 			WithArgs(sqlmock.AnyArg(), listID, "Coffee", 1).
 			WillReturnError(dbErr)
 
-		_, err := store.Create(context.Background(), listID, userID, "Coffee")
+		_, err := store.Create(context.Background(), listID, "Coffee", 1)
 		assertItemError(t, err, dbErr, "insert item")
 	})
 }

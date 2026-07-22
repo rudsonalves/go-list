@@ -68,3 +68,11 @@ func NewUnauthorized(message string, err error) *AppError {
 		Err:     err,
 	}
 }
+
+func NewForbidden(message string, err error) *AppError {
+	return &AppError{
+		Code:    ErrCodeForbidden,
+		Message: message,
+		Err:     err,
+	}
+}

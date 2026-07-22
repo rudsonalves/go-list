@@ -98,6 +98,17 @@ func TestAppErrorConstructors(t *testing.T) {
 				Err:     cause,
 			},
 		},
+		{
+			name: "forbidden",
+			newErr: func() *AppError {
+				return NewForbidden("Operação não permitida.", cause)
+			},
+			wantErr: AppError{
+				Code:    ErrCodeForbidden,
+				Message: "Operação não permitida.",
+				Err:     cause,
+			},
+		},
 	}
 
 	for _, tt := range tests {

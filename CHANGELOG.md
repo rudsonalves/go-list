@@ -1,5 +1,138 @@
 # Changelog
 
+## 2026/07/22 - vol-02/cap11j
+
+This update introduces the application layer for shopping lists and items, establishing authorization checks between users, list memberships, and permitted operations.
+
+The change separates business orchestration from repository implementations, adds list-scoped authorization, expands repository capabilities, and standardizes forbidden and not-found application errors. The test suite was extended across domain, application, infrastructure, and integration layers.
+
+1. **internal/lists/domain/authorizer.go**
+
+   * Added the `Authorizer` domain service to validate whether a user has a membership with sufficient permission for an operation.
+   * Used the existing membership repository and permission matrix to perform authorization.
+   * Converted missing memberships and insufficient roles into `ErrPermissionDenied`.
+   * Preserved unexpected membership repository errors.
+
+2. **internal/lists/domain/authorizer_test.go**
+
+   * Added unit tests for authorized operations, insufficient roles, unknown roles, and missing memberships.
+   * Verified that authorization queries use the requested list and user identifiers.
+   * Confirmed that unexpected repository errors are propagated unchanged.
+
+3. **internal/lists/domain/errors.go**
+
+   * Added `ErrPermissionDenied` to represent authorization failures within the lists domain.
+
+4. **internal/lists/application/authorization.go**
+
+   * Added the shared `CheckAuthorization` application helper.
+   * Delegated permission validation to the lists domain authorizer.
+   * Translated domain permission denials into forbidden `AppError` values with a user-facing message.
+   * Preserved unexpected authorization errors without additional translation.
+
+5. **internal/lists/application/service.go**
+
+   * Added `ListService` to coordinate list-related application operations.
+   * Added list creation through the list repository.
+   * Added retrieval of a specific list with membership authorization and `PermissionListRead`.
+   * Translated missing lists into not-found application errors.
+   * Added listing of all shopping lists associated with a user membership.
+
+6. **internal/lists/application/service_test.go**
+
+   * Added tests for the authorization helper and list application service.
+   * Covered successful list creation, retrieval, and membership-based listing.
+   * Verified that repository errors remain available through error wrapping.
+   * Confirmed that denied requests do not query list data after authorization fails.
+   * Covered translation of missing lists and permission denials into application errors.
+
+7. **internal/lists/domain/repository.go**
+
+   * Extended `ListRepository` with `ListByMember`.
+   * Added support for retrieving all shopping lists in which a user has a membership.
+
+8. **internal/lists/infrastructure/list_repository.go**
+
+   * Implemented `ListByMember` in `SQLListRepository`.
+   * Added a membership join between `shopping_lists` and `memberships`.
+   * Ordered returned lists by creation date and identifier.
+   * Added contextual error wrapping for query execution, row scanning, and row iteration failures.
+
+9. **internal/lists/infrastructure/list_repository_test.go**
+
+   * Added SQL repository tests for membership-based list retrieval.
+   * Covered multiple results, empty results, query failures, scanning failures, and iteration failures.
+   * Verified list fields and SQL mock expectations.
+
+10. **internal/lists/infrastructure/membership_repository.go**
+
+    * Adjusted SQL query formatting for membership lookup without changing its behavior.
+
+11. **internal/items/application/service.go**
+
+    * Added `ItemService` to coordinate item creation and updates.
+    * Added authorization checks before creating items using `PermissionItemCreate`.
+    * Added authorization checks before updating items using `PermissionItemUpdate`.
+    * Ensured update authorization is evaluated against the list that owns the persisted item.
+    * Added an `UpdateItemInput` structure containing description, quantity, and status.
+    * Translated missing items into not-found application errors.
+    * Prevented repository mutation calls when authorization fails.
+
+12. **internal/items/application/service_test.go**
+
+    * Added unit tests for item service construction, creation, and updates.
+    * Covered editor authorization and viewer denial for item operations.
+    * Verified that repository arguments are forwarded correctly.
+    * Confirmed that denied operations do not invoke repository mutations.
+    * Covered missing items, items belonging to another list, authorization repository failures, and persistence failures.
+    * Added repository and membership stubs for isolated application-layer tests.
+
+13. **internal/items/domain/repository.go**
+
+    * Updated the `Create` contract to receive the item description and quantity directly.
+    * Removed the unused user identifier from item creation.
+    * Added `FindByID` to the item repository contract.
+
+14. **internal/items/infrastructure/sql_repository.go**
+
+    * Updated item creation to persist the supplied description and quantity.
+    * Added `FindByID` to load an item together with its owning list and current state.
+    * Translated missing database rows into `ErrItemNotFound`.
+    * Added contextual wrapping for unexpected item lookup errors.
+    * Retained the shared item error translation helper for existing repository operations.
+
+15. **internal/items/infrastructure/sql_repository_test.go**
+
+    * Added tests for item lookup by identifier.
+    * Verified that retrieved items include their associated list identifier.
+    * Covered missing items and unexpected query failures.
+    * Updated item creation tests to use the new description and quantity repository contract.
+
+16. **internal/integration/sql_repositories_test.go**
+
+    * Updated the integrated item creation flow to use the revised repository signature.
+    * Added an integration test proving that authorization is scoped independently to each shopping list.
+    * Verified that a list owner can access their own list but cannot access a list owned by another user.
+
+17. **internal/shared/errors/error.go**
+
+    * Added the `NewForbidden` constructor for creating standardized forbidden application errors.
+    * Associated forbidden errors with `ErrCodeForbidden`, a user-facing message, and the original cause.
+
+18. **internal/shared/errors/error_test.go**
+
+    * Added coverage for the forbidden application error constructor.
+    * Verified the expected error code, message, and wrapped cause.
+
+### Conclusion
+
+This change establishes the application-service layer for lists and items and introduces list-scoped authorization based on memberships, roles, and permissions.
+
+Repository contracts and SQL implementations now provide the data required to authorize item updates and retrieve lists by membership. Authorization, not-found handling, and forbidden responses are consistently represented through domain and application errors.
+
+The expanded unit and integration tests verify successful operations, denied access, repository failures, and isolation between different shopping lists.
+
+
 ## 2026/07/22 - vol-02/cap11i
 
 This change reorganizes the list infrastructure repositories by separating list and membership persistence into dedicated files.

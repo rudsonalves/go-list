@@ -29,8 +29,8 @@ func (r *SQLMembershipRepository) Find(
 ) (domain.Membership, error) {
 	const query = `
 		SELECT id, list_id, user_id, role, created_at
-		FROM memberships
-		WHERE list_id = $1 AND user_id = $2
+			FROM memberships
+			WHERE list_id = $1 AND user_id = $2
 	`
 	var membership domain.Membership
 	err := r.db.QueryRowContext(

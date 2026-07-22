@@ -294,3 +294,171 @@ func TestListStoreFindByID(t *testing.T) {
 		}
 	})
 }
+
+func TestListStoreListByMember(t *testing.T) {
+	listByMemberQuery := regexp.QuoteMeta(`
+	SELECT l.id, l.name, l.created_at, l.updated_at
+		FROM shopping_lists AS l
+		JOIN memberships AS m ON m.list_id = l.id
+		WHERE m.user_id = $1
+		ORDER BY l.created_at, l.id
+	`)
+
+	userID := uuid.MustParse("40c4324a-9f4c-4a61-a7ab-e2862e4d8bf2")
+	listID1 := uuid.MustParse("6a9429ea-31b7-4cf0-bfd0-f88f0f16cf7e")
+	listID2 := uuid.MustParse("3f897d6e-8bfe-4e75-a0e0-c5d63e0124f1")
+	createdAt1 := time.Unix(10, 0).UTC()
+	updatedAt1 := time.Unix(20, 0).UTC()
+	createdAt2 := time.Unix(30, 0).UTC()
+	updatedAt2 := time.Unix(40, 0).UTC()
+
+	t.Run("returns member lists successfully", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatalf("sqlmock.New() unexpected error: %v", err)
+		}
+		defer db.Close()
+
+		store := &SQLListRepository{db: db}
+
+		mock.ExpectQuery(listByMemberQuery).
+			WithArgs(userID).
+			WillReturnRows(
+				sqlmock.NewRows([]string{"id", "name", "created_at", "updated_at"}).
+					AddRow(listID1, "Groceries", createdAt1, updatedAt1).
+					AddRow(listID2, "Weekend", createdAt2, updatedAt2),
+			)
+
+		lists, err := store.ListByMember(context.Background(), userID)
+		if err != nil {
+			t.Fatalf("ListByMember() unexpected error: %v", err)
+		}
+
+		if len(lists) != 2 {
+			t.Fatalf("len(lists) = %d, want 2", len(lists))
+		}
+
+		if lists[0].ID != listID1 || lists[0].Name != "Groceries" || !lists[0].CreatedAt.Equal(createdAt1) || !lists[0].UpdatedAt.Equal(updatedAt1) {
+			t.Fatalf("lists[0] = %#v", lists[0])
+		}
+
+		if lists[1].ID != listID2 || lists[1].Name != "Weekend" || !lists[1].CreatedAt.Equal(createdAt2) || !lists[1].UpdatedAt.Equal(updatedAt2) {
+			t.Fatalf("lists[1] = %#v", lists[1])
+		}
+
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("unmet sqlmock expectations: %v", err)
+		}
+	})
+
+	t.Run("returns empty list when member has no lists", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatalf("sqlmock.New() unexpected error: %v", err)
+		}
+		defer db.Close()
+
+		store := &SQLListRepository{db: db}
+
+		mock.ExpectQuery(listByMemberQuery).
+			WithArgs(userID).
+			WillReturnRows(sqlmock.NewRows([]string{"id", "name", "created_at", "updated_at"}))
+
+		lists, err := store.ListByMember(context.Background(), userID)
+		if err != nil {
+			t.Fatalf("ListByMember() unexpected error: %v", err)
+		}
+		if len(lists) != 0 {
+			t.Fatalf("len(lists) = %d, want 0", len(lists))
+		}
+
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("unmet sqlmock expectations: %v", err)
+		}
+	})
+
+	t.Run("returns wrapped error when query fails", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatalf("sqlmock.New() unexpected error: %v", err)
+		}
+		defer db.Close()
+
+		store := &SQLListRepository{db: db}
+
+		mock.ExpectQuery(listByMemberQuery).
+			WithArgs(userID).
+			WillReturnError(errors.New("query failed"))
+
+		_, err = store.ListByMember(context.Background(), userID)
+		if err == nil {
+			t.Fatal("ListByMember() expected error, got nil")
+		}
+		if got := err.Error(); !strings.Contains(got, "list lists for member ") || !strings.Contains(got, "query failed") {
+			t.Fatalf("error = %q, want wrapped query error", got)
+		}
+
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("unmet sqlmock expectations: %v", err)
+		}
+	})
+
+	t.Run("returns wrapped error when scan fails", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatalf("sqlmock.New() unexpected error: %v", err)
+		}
+		defer db.Close()
+
+		store := &SQLListRepository{db: db}
+
+		mock.ExpectQuery(listByMemberQuery).
+			WithArgs(userID).
+			WillReturnRows(
+				sqlmock.NewRows([]string{"id", "name", "created_at", "updated_at"}).
+					AddRow("not-a-uuid", "Groceries", createdAt1, updatedAt1),
+			)
+
+		_, err = store.ListByMember(context.Background(), userID)
+		if err == nil {
+			t.Fatal("ListByMember() expected error, got nil")
+		}
+		if got := err.Error(); !strings.Contains(got, "scan list for member ") {
+			t.Fatalf("error = %q, want wrapped scan error", got)
+		}
+
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("unmet sqlmock expectations: %v", err)
+		}
+	})
+
+	t.Run("returns wrapped error when row iteration fails", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatalf("sqlmock.New() unexpected error: %v", err)
+		}
+		defer db.Close()
+
+		store := &SQLListRepository{db: db}
+
+		rows := sqlmock.NewRows([]string{"id", "name", "created_at", "updated_at"}).
+			AddRow(listID1, "Groceries", createdAt1, updatedAt1).
+			RowError(0, errors.New("row iteration failed"))
+
+		mock.ExpectQuery(listByMemberQuery).
+			WithArgs(userID).
+			WillReturnRows(rows)
+
+		_, err = store.ListByMember(context.Background(), userID)
+		if err == nil {
+			t.Fatal("ListByMember() expected error, got nil")
+		}
+		if got := err.Error(); !strings.Contains(got, "iterate lists for member ") || !strings.Contains(got, "row iteration failed") {
+			t.Fatalf("error = %q, want wrapped iteration error", got)
+		}
+
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("unmet sqlmock expectations: %v", err)
+		}
+	})
+}
