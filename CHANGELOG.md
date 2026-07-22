@@ -1,5 +1,225 @@
 # Changelog
 
+## 2026/07/22 - vol-02/cap11g
+
+This change set introduces persistent refresh-token authentication to the GoList API, extending the existing JWT login flow with token renewal and logout capabilities.
+
+The implementation adds the refresh-token domain model, application service, PostgreSQL repository, database migration, HTTP endpoints, runtime configuration, and dependency injection. It also expands unit and integration coverage for authentication, sessions, repositories, routing, configuration, and shared HTTP responses.
+
+The API and Swagger documentation were updated to describe the complete authentication lifecycle, while a dedicated test environment and Makefile target were added for PostgreSQL integration tests.
+
+### Authentication flow
+
+1. **`internal/auth/domain`**
+
+   * Added the `RefreshToken` entity with user, client, creation, expiration, and optional revocation data.
+   * Added `CreateRefreshTokenDTO` for persistence operations.
+   * Added the `RefreshTokenRepository` interface with create, active-token lookup, and revocation operations.
+   * Added `ErrInvalidRefreshToken` to represent unknown, expired, or revoked refresh credentials.
+   * Changed `Session.RevokedAt` from `time.Time` to `*time.Time` so active sessions can represent a database `NULL` value.
+   * Added tests covering initialization and messages of the authentication domain errors.
+
+2. **`internal/auth/application/refresh_token.go`**
+
+   * Added `RefreshTokenService` to manage refresh-token issuance, authentication, and revocation.
+   * Added cryptographically secure generation of 32-byte opaque refresh tokens encoded with Base64 URL encoding.
+   * Added SHA-256 hashing so only token hashes are persisted.
+   * Added configurable token lifetime and UTC expiration calculation.
+   * Added `RefreshTokenResult` and `RefreshIdentity` application models.
+   * Added validation for empty refresh tokens and propagation of repository failures.
+   * Kept revocation idempotent when an empty token is supplied.
+
+3. **`internal/auth/application/service.go`**
+
+   * Extended `AuthService` with the `RefreshTokens` dependency.
+   * Updated login to issue both an access token and a refresh token.
+   * Expanded `LoginResult` with the refresh-token value.
+   * Added `Refresh` to authenticate a refresh token and issue a new access token for the stored user and client.
+   * Translated invalid refresh credentials into an unauthorized application error.
+   * Added `Logout` to revoke the supplied refresh token.
+   * Added contextual error wrapping for refresh-token issuance, authentication, access-token renewal, and revocation failures.
+
+4. **`internal/auth/application` tests**
+
+   * Added comprehensive tests for refresh-token generation, hashing, persistence, expiration, authentication, and revocation.
+   * Expanded `AuthService` tests to verify refresh-token issuance during login.
+   * Added tests for successful and failed access-token renewal.
+   * Added tests for logout and refresh-token revocation failures.
+   * Added tests for the existing session service, including login, validation, revocation, token generation, and hashing behavior.
+   * Added stubs that record token, user, client, and repository interactions.
+
+### Persistence and database schema
+
+5. **`internal/auth/infrastructure/refresh_token_repository.go`**
+
+   * Added `SQLRefreshTokenRepository` implementing the refresh-token repository contract.
+   * Added insertion of token hashes with user, client, and expiration data.
+   * Added lookup restricted to non-revoked and non-expired tokens.
+   * Translated missing rows into `ErrInvalidRefreshToken`.
+   * Added idempotent revocation through an update restricted to active tokens.
+   * Added contextual wrapping for database insert, query, and update failures.
+
+6. **`migrations/000006_create_refresh_tokens.*.sql`**
+
+   * Added the `refresh_tokens` table.
+   * Used the token hash as the primary key instead of storing the original credential.
+   * Added the user foreign key with cascade deletion.
+   * Added client, creation, expiration, and nullable revocation fields.
+   * Added a constraint requiring expiration after creation.
+   * Added indexes for user and expiration lookups.
+   * Added the corresponding rollback migration.
+
+7. **`internal/auth/infrastructure` tests**
+
+   * Added SQL mock coverage for refresh-token creation, active-token retrieval, invalid-token translation, revocation, idempotency, and database failures.
+   * Added SQL mock coverage for the existing session repository.
+   * Verified support for nullable session revocation timestamps.
+
+8. **`internal/integration/sql_repositories_test.go`**
+
+   * Added an end-to-end PostgreSQL test for the refresh-token repository.
+   * Verified creation and retrieval of active tokens.
+   * Verified rejection of expired and revoked tokens.
+   * Verified idempotent revocation.
+   * Added coverage confirming that deleting a user cascades to their refresh-token records.
+
+### HTTP transport and routing
+
+9. **`internal/auth/transport/http.go`**
+
+   * Expanded the login response with `refresh_token`.
+   * Added shared request data for refresh and logout operations.
+   * Added the refresh handler returning a new Bearer access token and remaining lifetime.
+   * Added protection against negative `expires_in` values.
+   * Added the logout handler returning `204 No Content` after revocation.
+   * Added bad-request handling for malformed refresh and logout request bodies.
+
+10. **`cmd/register_routes.go`**
+
+* Registered `POST /auth/refresh` as a public authentication endpoint.
+* Registered `POST /auth/logout` as a public authentication endpoint.
+* Kept both operations outside the access-token authentication middleware because they use the refresh token as the user credential.
+
+11. **`cmd/main.go`**
+
+* Instantiated the SQL refresh-token repository.
+* Created the refresh-token service using the configured refresh lifetime.
+* Injected the refresh-token service into `AuthService`.
+
+12. **`cmd/register_routes_test.go`**
+
+* Updated login route tests to expect access and refresh tokens.
+* Added route-level coverage for the public refresh endpoint.
+* Verified that refresh preserves the user and client associated with the stored credential.
+* Added route-level coverage for logout and its `204 No Content` response.
+* Added refresh-token stubs for issuance, authentication, and revocation interactions.
+
+13. **`internal/auth/transport/http_test.go`**
+
+* Updated login handler tests to validate the refresh token in the response envelope.
+* Added refresh-handler tests for malformed JSON, successful renewal, invalid credentials, internal failures, and expired access-token results.
+* Added logout-handler tests for successful revocation, malformed JSON, and repository failures.
+* Updated real-service and helper setups to inject the new refresh-token dependency.
+* Extended token issuer stubs to record both user and client identifiers.
+
+### Configuration and environment
+
+14. **`.env.dev.example`, `.env.stag.example`, and `.env.prod.example`**
+
+* Added `JWT_REFRESH_TTL_SECONDS`.
+* Configured the example refresh-token lifetime as 172800 seconds, equivalent to 48 hours.
+
+15. **`.env.test.example`**
+
+* Added a complete example environment dedicated to integration tests.
+* Configured an isolated PostgreSQL database on port 5435.
+* Added `GOLIST_TEST_DATABASE_URL` for explicit test-database selection.
+* Included database pool, application, CORS, and JWT configuration.
+* Added a test-specific refresh-token lifetime and client identifier.
+
+16. **`internal/bootstrap`**
+
+* Added `RefreshTTL` to `JWTConfig`.
+* Loaded `JWT_REFRESH_TTL_SECONDS` with a default value of 172800 seconds.
+* Added validation requiring a positive refresh-token lifetime.
+* Expanded configuration tests for explicit values, defaults, invalid numeric values, zero values, and negative values.
+* Updated valid test configurations to include the refresh-token lifetime.
+
+17. **`Makefile`**
+
+* Added `TEST_ENV_FILE`, defaulting to `.env.test`.
+* Added the `test-integration` target.
+* Added validation that the test environment file exists before execution.
+* Exported variables from `.env.test` and ran the integration package without test caching.
+* Included the new target in the phony target list.
+
+18. **`README.md`**
+
+* Added instructions for running unit tests.
+* Documented creation of `.env.test` from the example file.
+* Added commands for starting the isolated PostgreSQL service and running integration tests.
+* Documented that `GOLIST_TEST_DATABASE_URL` must point exclusively to a test database.
+* Explained the per-test isolated schema strategy.
+
+### API documentation
+
+19. **`docs/api.md` and `docs/api.en.md`**
+
+* Updated login documentation to require `client_id`.
+* Documented the allowed-client validation error.
+* Updated login examples and responses to include the refresh token.
+* Added documentation for `POST /auth/refresh`.
+* Added documentation for `POST /auth/logout`.
+* Documented invalid, expired, and revoked refresh-token behavior.
+* Clarified that logout is idempotent and returns no response body.
+
+20. **`docs/swagger/openapi.yaml`**
+
+* Added `client_id` to the login request schema and examples.
+* Added `refresh_token` to the login response schema and examples.
+* Added the unauthorized-client login error example.
+* Added OpenAPI operations for refresh and logout.
+* Added `RefreshRequest` and `RefreshResponse` component schemas.
+* Documented the expected success and error responses for both new endpoints.
+
+21. **`docs/pendencias.md`**
+
+* Added a planned client-application authentication mechanism using `client_id` and an application token.
+* Documented the current limitation that `client_id` identifies but does not authenticate the calling application.
+* Described persistence, middleware, transport, rotation, revocation, and client-matching requirements for a future app-token implementation.
+* Documented security limitations for public mobile, browser, and Swagger clients.
+* Added completion criteria for client authentication.
+* Added a separate pending design for refresh-token rotation and reuse detection.
+* Documented token families, single-use renewal, concurrency control, rollback behavior, and family revocation requirements.
+
+### Additional test coverage
+
+22. **`cmd/main_test.go`**
+
+* Added a subprocess test confirming that invalid command-line flags terminate the application with exit code 1.
+* Added direct coverage for the simulated panic handler.
+
+23. **`internal/auth/transport/session_middleware_test.go`**
+
+* Added tests for session-cookie authentication.
+* Covered missing, empty, unknown, valid, and repository-failure session states.
+* Verified authenticated-user propagation through the request context.
+* Added tests for setting secure session cookies and clearing expired cookies.
+
+24. **`internal/shared/http/response/response_test.go`**
+
+* Added coverage for successful data-envelope serialization.
+* Verified status code and JSON content type behavior.
+* Added coverage ensuring marshal failures occur before response headers or body are written.
+* Added coverage for response-writer failures.
+
+### Conclusion
+
+The API now supports a persistent authentication lifecycle with access-token issuance, refresh-based renewal, and idempotent logout. Refresh credentials are generated securely, stored only as hashes, associated with users and clients, and validated against expiration and revocation state.
+
+The change integrates the new flow across the domain, application, infrastructure, transport, routing, configuration, migrations, and documentation layers. Expanded unit and PostgreSQL integration tests provide coverage for the new behavior and related session and HTTP infrastructure.
+
+
 ## 2026/07/21 - vol-02/cap11f
 
 This update introduces client identification and allowlisting into the JWT authentication flow. Login requests now declare the client application requesting access, and access tokens are issued only for clients explicitly configured by the API.

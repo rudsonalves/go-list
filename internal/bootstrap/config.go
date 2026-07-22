@@ -9,11 +9,12 @@ import (
 )
 
 type JWTConfig struct {
-	Secret    []byte
-	Issuer    string
-	Audience  string
-	ClientIDs []string
-	AccessTTL time.Duration
+	Secret     []byte
+	Issuer     string
+	Audience   string
+	ClientIDs  []string
+	AccessTTL  time.Duration
+	RefreshTTL time.Duration
 }
 
 func (c JWTConfig) validate() error {
@@ -105,6 +106,12 @@ func (c Config) validate() error {
 
 	if err := c.JWT.validate(); err != nil {
 		return fmt.Errorf("JWT config validation: %w", err)
+	}
+
+	if c.JWT.RefreshTTL <= 0 {
+		return errors.New(
+			"JWT refresh TTL must be greater than zero",
+		)
 	}
 
 	return c.Database.validate()

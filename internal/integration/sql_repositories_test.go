@@ -9,10 +9,13 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	_ "github.com/jackc/pgx/v5/stdlib"
+	authdomain "github.com/rudsonalves/go-list/internal/auth/domain"
+	authinfra "github.com/rudsonalves/go-list/internal/auth/infrastructure"
 	itemdomain "github.com/rudsonalves/go-list/internal/items/domain"
 	iteminfra "github.com/rudsonalves/go-list/internal/items/infrastructure"
 	listdomain "github.com/rudsonalves/go-list/internal/lists/domain"
@@ -266,6 +269,92 @@ func TestDeletingListCascadesMembershipsAndItems(t *testing.T) {
 	assertRowCount(t, db, "memberships", "list_id", listID, 0)
 	assertRowCount(t, db, "shopping_items", "list_id", listID, 0)
 	assertRowCount(t, db, "users", "id", userID, 1)
+}
+
+func TestSQLRefreshTokenRepositoryFlow(t *testing.T) {
+	db := openMigratedTestDatabase(t)
+	ctx := context.Background()
+	repository := authinfra.NewSQLRefreshTokenRepository(db)
+	userID := createUserFixture(t, db, "Ada Lovelace", "ada-refresh@example.test")
+	now := time.Date(2026, time.July, 22, 12, 0, 0, 0, time.UTC)
+
+	activeHash := []byte("active-refresh-token-hash")
+	if err := repository.Create(ctx, authdomain.CreateRefreshTokenDTO{
+		TokenHash: activeHash,
+		UserID:    userID,
+		ClientID:  "golist-mobile",
+		ExpiresAt: now.Add(24 * time.Hour),
+	}); err != nil {
+		t.Fatalf("Create(active) unexpected error: %v", err)
+	}
+	active, err := repository.FindActive(ctx, activeHash, now)
+	if err != nil {
+		t.Fatalf("FindActive(active) unexpected error: %v", err)
+	}
+	if active.UserID != userID {
+		t.Fatalf("active.UserID = %s, want %s", active.UserID, userID)
+	}
+	if active.ClientID != "golist-mobile" {
+		t.Fatalf("active.ClientID = %q, want %q", active.ClientID, "golist-mobile")
+	}
+	if active.CreatedAt.IsZero() {
+		t.Fatal("active.CreatedAt should be populated")
+	}
+	if active.RevokedAt != nil {
+		t.Fatalf("active.RevokedAt = %v, want nil", active.RevokedAt)
+	}
+
+	expiredHash := []byte("expired-refresh-token-hash")
+	if err := repository.Create(ctx, authdomain.CreateRefreshTokenDTO{
+		TokenHash: expiredHash,
+		UserID:    userID,
+		ClientID:  "golist-mobile",
+		ExpiresAt: now.Add(5 * time.Minute),
+	}); err != nil {
+		t.Fatalf("Create(expired) unexpected error: %v", err)
+	}
+	_, err = repository.FindActive(ctx, expiredHash, now.Add(10*time.Minute))
+	assertErrorIs(t, err, authdomain.ErrInvalidRefreshToken)
+
+	revokedHash := []byte("revoked-refresh-token-hash")
+	if err := repository.Create(ctx, authdomain.CreateRefreshTokenDTO{
+		TokenHash: revokedHash,
+		UserID:    userID,
+		ClientID:  "golist-mobile",
+		ExpiresAt: now.Add(24 * time.Hour),
+	}); err != nil {
+		t.Fatalf("Create(revoked) unexpected error: %v", err)
+	}
+	if err := repository.Revoke(ctx, revokedHash, now.Add(time.Minute)); err != nil {
+		t.Fatalf("Revoke(first) unexpected error: %v", err)
+	}
+	if err := repository.Revoke(ctx, revokedHash, now.Add(2*time.Minute)); err != nil {
+		t.Fatalf("Revoke(second) unexpected error: %v", err)
+	}
+	_, err = repository.FindActive(ctx, revokedHash, now.Add(30*time.Minute))
+	assertErrorIs(t, err, authdomain.ErrInvalidRefreshToken)
+}
+
+func TestDeletingUserCascadesRefreshTokens(t *testing.T) {
+	db := openMigratedTestDatabase(t)
+	ctx := context.Background()
+	repository := authinfra.NewSQLRefreshTokenRepository(db)
+	userID := createUserFixture(t, db, "Grace Hopper", "grace-refresh@example.test")
+
+	if err := repository.Create(ctx, authdomain.CreateRefreshTokenDTO{
+		TokenHash: []byte("cascade-refresh-token-hash"),
+		UserID:    userID,
+		ClientID:  "golist-mobile",
+		ExpiresAt: time.Now().UTC().Add(24 * time.Hour),
+	}); err != nil {
+		t.Fatalf("Create() unexpected error: %v", err)
+	}
+	assertRowCount(t, db, "refresh_tokens", "user_id", userID, 1)
+
+	if _, err := db.ExecContext(ctx, "DELETE FROM users WHERE id = $1", userID); err != nil {
+		t.Fatalf("delete user: %v", err)
+	}
+	assertRowCount(t, db, "refresh_tokens", "user_id", userID, 0)
 }
 
 func openMigratedTestDatabase(t *testing.T) *sql.DB {

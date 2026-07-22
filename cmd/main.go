@@ -58,9 +58,16 @@ func main() {
 		log.Fatalf("failed to initialize token service: %v", err)
 	}
 
+	refreshTokenRepository := authinfra.NewSQLRefreshTokenRepository(db)
+	refreshTokenService := authapp.NewRefreshTokenService(
+		refreshTokenRepository,
+		cfg.JWT.RefreshTTL,
+	)
+
 	authService := authapp.NewAuthService(
 		userService,
 		tokenService,
+		refreshTokenService,
 	)
 	authHandler := authtransport.NewHandler(authService)
 

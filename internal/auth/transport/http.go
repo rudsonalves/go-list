@@ -17,6 +17,17 @@ type LoginRequest struct {
 }
 
 type LoginResponse struct {
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token"`
+	TokenType    string `json:"token_type"`
+	ExpiresIn    int64  `json:"expires_in"`
+}
+
+type RefreshRequest struct {
+	RefreshToken string `json:"refresh_token"`
+}
+
+type RefreshResponse struct {
 	AccessToken string `json:"access_token"`
 	TokenType   string `json:"token_type"`
 	ExpiresIn   int64  `json:"expires_in"`
@@ -61,9 +72,67 @@ func (h *Handler) Login(
 		w,
 		http.StatusOK,
 		LoginResponse{
-			AccessToken: result.AccessToken,
-			TokenType:   "Bearer",
-			ExpiresIn:   expiresIn,
+			AccessToken:  result.AccessToken,
+			RefreshToken: result.RefreshToken,
+			TokenType:    "Bearer",
+			ExpiresIn:    expiresIn,
 		},
 	)
+}
+
+func (h *Handler) Refresh(
+	w http.ResponseWriter,
+	r *http.Request,
+) error {
+	var request RefreshRequest
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		return sharederrors.NewBadRequest(
+			"invalid request body",
+			err,
+		)
+	}
+
+	result, err := h.service.Refresh(
+		r.Context(),
+		request.RefreshToken,
+	)
+	if err != nil {
+		return err
+	}
+
+	return httpresponse.WriteData(
+		w,
+		http.StatusOK,
+		RefreshResponse{
+			AccessToken: result.AccessToken,
+			TokenType:   "Bearer",
+			ExpiresIn: max(
+				int64(time.Until(result.ExpiresAt).Seconds()),
+				0,
+			),
+		},
+	)
+}
+
+func (h *Handler) Logout(
+	w http.ResponseWriter,
+	r *http.Request,
+) error {
+	var request RefreshRequest
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		return sharederrors.NewBadRequest(
+			"invalid request body",
+			err,
+		)
+	}
+
+	if err := h.service.Logout(
+		r.Context(),
+		request.RefreshToken,
+	); err != nil {
+		return err
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+	return nil
 }

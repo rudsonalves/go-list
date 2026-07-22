@@ -106,16 +106,23 @@ curl -i -X POST "http://localhost:8080/users" \
 
 `POST /auth/login`
 
-Autentica por email e senha e retorna token de acesso Bearer.
+Autentica por email, senha e identificador de cliente e retorna os tokens de acesso e renovação.
 
 ### Body
 
 ```json
 {
   "email": "ada@example.com",
-  "password": "secure123"
+  "password": "secure123",
+  "client_id": "golist-swagger"
 }
 ```
+
+### Campos
+
+- `email`: obrigatório
+- `password`: obrigatório
+- `client_id`: obrigatório — identificador do cliente configurado na API (ex.: `golist-mobile`, `golist-swagger`)
 
 ### Resposta 200
 
@@ -123,6 +130,7 @@ Autentica por email e senha e retorna token de acesso Bearer.
 {
   "data": {
     "access_token": "access.jwt.token",
+    "refresh_token": "opaque.refresh.token",
     "token_type": "Bearer",
     "expires_in": 900
   }
@@ -135,6 +143,7 @@ Autentica por email e senha e retorna token de acesso Bearer.
   - body JSON inválido (`invalid request body`)
 - `401 UNAUTHORIZED`
   - credenciais inválidas (`invalid email or password`)
+  - cliente não autorizado (`client not allowed`)
   - header de resposta: `WWW-Authenticate: Bearer`
 - `500 INTERNAL_ERROR`
   - erro interno (`Erro interno do servidor.`)
@@ -146,8 +155,47 @@ curl -i -X POST "http://localhost:8080/auth/login" \
   -H "Content-Type: application/json" \
   -d '{
     "email": "ada@example.com",
-    "password": "secure123"
+    "password": "secure123",
+    "client_id": "golist-swagger"
   }'
+```
+
+## 3) Renovar autenticação
+
+`POST /auth/refresh`
+
+Recebe um refresh token ativo e devolve um novo access token.
+
+```json
+{
+  "refresh_token": "opaque.refresh.token"
+}
+```
+
+### Resposta 200
+
+```json
+{
+  "data": {
+    "access_token": "new.access.jwt.token",
+    "token_type": "Bearer",
+    "expires_in": 900
+  }
+}
+```
+
+Refresh token inexistente, expirado ou revogado produz `401 UNAUTHORIZED`.
+
+## 4) Logout
+
+`POST /auth/logout`
+
+Revoga o refresh token apresentado e devolve `204 No Content`. A operação é idempotente.
+
+```json
+{
+  "refresh_token": "opaque.refresh.token"
+}
 ```
 
 ## Códigos de erro padrão

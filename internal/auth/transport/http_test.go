@@ -100,6 +100,9 @@ func TestHandlerLogin(t *testing.T) {
 		if data["access_token"] != "access.jwt.token" {
 			t.Fatalf("data.access_token = %v, want %q", data["access_token"], "access.jwt.token")
 		}
+		if data["refresh_token"] != "refresh-token" {
+			t.Fatalf("data.refresh_token = %v, want %q", data["refresh_token"], "refresh-token")
+		}
 		if data["token_type"] != "Bearer" {
 			t.Fatalf("data.token_type = %v, want %q", data["token_type"], "Bearer")
 		}
@@ -258,6 +261,240 @@ func TestHandlerLogin(t *testing.T) {
 	})
 }
 
+func TestHandlerRefresh(t *testing.T) {
+	t.Run("invalid JSON returns BAD_REQUEST", func(t *testing.T) {
+		h := NewHandler(application.NewAuthService(
+			&stubAuthUserAuthenticator{},
+			&stubAuthTokenIssuer{},
+			&stubAuthRefreshTokens{},
+		))
+
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(
+			http.MethodPost,
+			"/auth/refresh",
+			bytes.NewBufferString(`{"refresh_token":`),
+		)
+
+		httphandler.Handle(h.Refresh).ServeHTTP(recorder, request)
+
+		if recorder.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want %d", recorder.Code, http.StatusBadRequest)
+		}
+	})
+
+	t.Run("valid refresh returns data envelope with bearer token", func(t *testing.T) {
+		userID := uuid.MustParse("8e4b2f7a-3bc0-4f8c-8fab-58d3cba1375a")
+		ttl := 10 * time.Minute
+		issuer := &stubAuthTokenIssuer{token: "new.access.token", expiresAt: time.Now().Add(ttl)}
+		refreshTokens := &stubAuthRefreshTokens{
+			authenticateResult: application.RefreshIdentity{UserID: userID, ClientID: "golist-mobile"},
+		}
+		h := NewHandler(application.NewAuthService(
+			&stubAuthUserAuthenticator{},
+			issuer,
+			refreshTokens,
+		))
+
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(
+			http.MethodPost,
+			"/auth/refresh",
+			bytes.NewBufferString(`{"refresh_token":"refresh-token"}`),
+		)
+
+		httphandler.Handle(h.Refresh).ServeHTTP(recorder, request)
+
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d", recorder.Code, http.StatusOK)
+		}
+		if refreshTokens.authenticateCalls != 1 {
+			t.Fatalf("Authenticate() call count = %d, want 1", refreshTokens.authenticateCalls)
+		}
+		if refreshTokens.authenticateToken != "refresh-token" {
+			t.Fatalf("Authenticate() token = %q, want %q", refreshTokens.authenticateToken, "refresh-token")
+		}
+		if issuer.userID != userID {
+			t.Fatalf("Issue() userID = %s, want %s", issuer.userID, userID)
+		}
+		if issuer.clientID != "golist-mobile" {
+			t.Fatalf("Issue() clientID = %q, want %q", issuer.clientID, "golist-mobile")
+		}
+
+		var body map[string]map[string]any
+		if err := json.NewDecoder(recorder.Body).Decode(&body); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		data := body["data"]
+		if data["access_token"] != "new.access.token" {
+			t.Fatalf("data.access_token = %v, want %q", data["access_token"], "new.access.token")
+		}
+		if data["token_type"] != "Bearer" {
+			t.Fatalf("data.token_type = %v, want %q", data["token_type"], "Bearer")
+		}
+		expiresIn, ok := data["expires_in"].(float64)
+		if !ok {
+			t.Fatalf("data.expires_in type = %T, want number", data["expires_in"])
+		}
+		if expiresIn <= 0 {
+			t.Fatalf("data.expires_in = %v, want > 0", expiresIn)
+		}
+	})
+
+	t.Run("invalid refresh token returns unauthorized", func(t *testing.T) {
+		h := NewHandler(application.NewAuthService(
+			&stubAuthUserAuthenticator{},
+			&stubAuthTokenIssuer{},
+			&stubAuthRefreshTokens{authenticateErr: authdomain.ErrInvalidRefreshToken},
+		))
+
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(
+			http.MethodPost,
+			"/auth/refresh",
+			bytes.NewBufferString(`{"refresh_token":"refresh-token"}`),
+		)
+
+		httphandler.Handle(h.Refresh).ServeHTTP(recorder, request)
+
+		if recorder.Code != http.StatusUnauthorized {
+			t.Fatalf("status = %d, want %d", recorder.Code, http.StatusUnauthorized)
+		}
+	})
+
+	t.Run("unexpected service error returns internal server error", func(t *testing.T) {
+		h := NewHandler(application.NewAuthService(
+			&stubAuthUserAuthenticator{},
+			&stubAuthTokenIssuer{},
+			&stubAuthRefreshTokens{authenticateErr: errors.New("repository unavailable")},
+		))
+
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(
+			http.MethodPost,
+			"/auth/refresh",
+			bytes.NewBufferString(`{"refresh_token":"refresh-token"}`),
+		)
+
+		httphandler.Handle(h.Refresh).ServeHTTP(recorder, request)
+
+		if recorder.Code != http.StatusInternalServerError {
+			t.Fatalf("status = %d, want %d", recorder.Code, http.StatusInternalServerError)
+		}
+	})
+
+	t.Run("expired result clamps expires_in to zero", func(t *testing.T) {
+		h := NewHandler(application.NewAuthService(
+			&stubAuthUserAuthenticator{},
+			&stubAuthTokenIssuer{
+				token:     "expired.access.token",
+				expiresAt: time.Now().Add(-time.Minute),
+			},
+			&stubAuthRefreshTokens{
+				authenticateResult: application.RefreshIdentity{UserID: uuid.New(), ClientID: "golist-mobile"},
+			},
+		))
+
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(
+			http.MethodPost,
+			"/auth/refresh",
+			bytes.NewBufferString(`{"refresh_token":"refresh-token"}`),
+		)
+
+		httphandler.Handle(h.Refresh).ServeHTTP(recorder, request)
+
+		if recorder.Code != http.StatusOK {
+			t.Fatalf("status = %d, want %d", recorder.Code, http.StatusOK)
+		}
+
+		var body struct {
+			Data RefreshResponse `json:"data"`
+		}
+		if err := json.NewDecoder(recorder.Body).Decode(&body); err != nil {
+			t.Fatalf("decode response: %v", err)
+		}
+		if body.Data.ExpiresIn != 0 {
+			t.Fatalf("data.expires_in = %d, want 0", body.Data.ExpiresIn)
+		}
+	})
+}
+
+func TestHandlerLogout(t *testing.T) {
+	t.Run("valid logout returns no content", func(t *testing.T) {
+		refreshTokens := &stubAuthRefreshTokens{}
+		h := NewHandler(application.NewAuthService(
+			&stubAuthUserAuthenticator{},
+			&stubAuthTokenIssuer{},
+			refreshTokens,
+		))
+
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(
+			http.MethodPost,
+			"/auth/logout",
+			bytes.NewBufferString(`{"refresh_token":"refresh-token"}`),
+		)
+
+		httphandler.Handle(h.Logout).ServeHTTP(recorder, request)
+
+		if recorder.Code != http.StatusNoContent {
+			t.Fatalf("status = %d, want %d", recorder.Code, http.StatusNoContent)
+		}
+		if refreshTokens.revokeCalls != 1 {
+			t.Fatalf("Revoke() call count = %d, want 1", refreshTokens.revokeCalls)
+		}
+		if refreshTokens.revokeToken != "refresh-token" {
+			t.Fatalf("Revoke() token = %q, want %q", refreshTokens.revokeToken, "refresh-token")
+		}
+		if recorder.Body.Len() != 0 {
+			t.Fatalf("response body length = %d, want 0", recorder.Body.Len())
+		}
+	})
+
+	t.Run("invalid JSON returns BAD_REQUEST", func(t *testing.T) {
+		h := NewHandler(application.NewAuthService(
+			&stubAuthUserAuthenticator{},
+			&stubAuthTokenIssuer{},
+			&stubAuthRefreshTokens{},
+		))
+
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(
+			http.MethodPost,
+			"/auth/logout",
+			bytes.NewBufferString(`{"refresh_token":`),
+		)
+
+		httphandler.Handle(h.Logout).ServeHTTP(recorder, request)
+
+		if recorder.Code != http.StatusBadRequest {
+			t.Fatalf("status = %d, want %d", recorder.Code, http.StatusBadRequest)
+		}
+	})
+
+	t.Run("revoke failure returns internal server error", func(t *testing.T) {
+		h := NewHandler(application.NewAuthService(
+			&stubAuthUserAuthenticator{},
+			&stubAuthTokenIssuer{},
+			&stubAuthRefreshTokens{revokeErr: errors.New("update failed")},
+		))
+
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest(
+			http.MethodPost,
+			"/auth/logout",
+			bytes.NewBufferString(`{"refresh_token":"refresh-token"}`),
+		)
+
+		httphandler.Handle(h.Logout).ServeHTTP(recorder, request)
+
+		if recorder.Code != http.StatusInternalServerError {
+			t.Fatalf("status = %d, want %d", recorder.Code, http.StatusInternalServerError)
+		}
+	})
+}
+
 func TestHandlerLoginWithRealServices(t *testing.T) {
 	userID := uuid.MustParse("fab76963-c677-4d93-a6da-06a86afbc783")
 	hasher := usersinfra.NewBcryptHasher(bcrypt.MinCost)
@@ -291,6 +528,7 @@ func TestHandlerLoginWithRealServices(t *testing.T) {
 	handler := NewHandler(application.NewAuthService(
 		userService,
 		tokenService,
+		&stubAuthRefreshTokens{issueResult: application.RefreshTokenResult{Token: "refresh-token"}},
 	))
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(
@@ -324,7 +562,11 @@ func newLoginTestHandler(
 	authenticator *stubAuthUserAuthenticator,
 	issuer *stubAuthTokenIssuer,
 ) *Handler {
-	service := application.NewAuthService(authenticator, issuer)
+	service := application.NewAuthService(
+		authenticator,
+		issuer,
+		&stubAuthRefreshTokens{issueResult: application.RefreshTokenResult{Token: "refresh-token"}},
+	)
 	return NewHandler(service)
 }
 
@@ -352,6 +594,7 @@ type stubAuthTokenIssuer struct {
 	token     string
 	expiresAt time.Time
 	err       error
+	userID    uuid.UUID
 	clientID  string
 }
 
@@ -381,12 +624,66 @@ func (r *loginUserRepository) FindByEmail(
 }
 
 func (s *stubAuthTokenIssuer) Issue(
-	_ uuid.UUID,
+	userID uuid.UUID,
 	clientID string,
 ) (string, time.Time, error) {
+	s.userID = userID
 	s.clientID = clientID
 	if s.err != nil {
 		return "", time.Time{}, s.err
 	}
 	return s.token, s.expiresAt, nil
+}
+
+type stubAuthRefreshTokens struct {
+	issueResult        application.RefreshTokenResult
+	issueErr           error
+	issueUserID        uuid.UUID
+	issueClientID      string
+	issueCalls         int
+	authenticateResult application.RefreshIdentity
+	authenticateErr    error
+	authenticateToken  string
+	authenticateCalls  int
+	revokeErr          error
+	revokeToken        string
+	revokeCalls        int
+}
+
+func (s *stubAuthRefreshTokens) Issue(
+	_ context.Context,
+	userID uuid.UUID,
+	clientID string,
+) (application.RefreshTokenResult, error) {
+	s.issueCalls++
+	s.issueUserID = userID
+	s.issueClientID = clientID
+	if s.issueErr != nil {
+		return application.RefreshTokenResult{}, s.issueErr
+	}
+	if s.issueResult.Token == "" {
+		return application.RefreshTokenResult{Token: "refresh-token"}, nil
+	}
+	return s.issueResult, nil
+}
+
+func (s *stubAuthRefreshTokens) Authenticate(
+	_ context.Context,
+	token string,
+) (application.RefreshIdentity, error) {
+	s.authenticateCalls++
+	s.authenticateToken = token
+	if s.authenticateErr != nil {
+		return application.RefreshIdentity{}, s.authenticateErr
+	}
+	return s.authenticateResult, nil
+}
+
+func (s *stubAuthRefreshTokens) Revoke(
+	_ context.Context,
+	token string,
+) error {
+	s.revokeCalls++
+	s.revokeToken = token
+	return s.revokeErr
 }

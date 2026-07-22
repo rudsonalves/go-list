@@ -176,6 +176,7 @@ var loadConfigEnvKeys = []string{
 	"JWT_AUDIENCE",
 	"JWT_CLIENT_IDS",
 	"JWT_ACCESS_TTL_SECONDS",
+	"JWT_REFRESH_TTL_SECONDS",
 }
 
 const (
@@ -416,7 +417,7 @@ func TestLoadConfig(t *testing.T) {
 		clearLoadConfigEnv(t)
 		envFile := writeEnvironmentFile(
 			t,
-			"APP_ENV=dev\nDATABASE_URL=postgres://golist:secret@localhost:5432/golist\nJWT_ACCESS_TTL_SECONDS=1200\n",
+			"APP_ENV=dev\nDATABASE_URL=postgres://golist:secret@localhost:5432/golist\nJWT_ACCESS_TTL_SECONDS=1200\nJWT_REFRESH_TTL_SECONDS=7200\n",
 		)
 
 		cfg, err := LoadConfig(Options{Environment: EnvDevelopment, EnvFile: envFile})
@@ -438,6 +439,9 @@ func TestLoadConfig(t *testing.T) {
 		}
 		if cfg.JWT.AccessTTL != 1200*time.Second {
 			t.Errorf("JWT.AccessTTL = %v, want %v", cfg.JWT.AccessTTL, 1200*time.Second)
+		}
+		if cfg.JWT.RefreshTTL != 7200*time.Second {
+			t.Errorf("JWT.RefreshTTL = %v, want %v", cfg.JWT.RefreshTTL, 7200*time.Second)
 		}
 	})
 
@@ -491,6 +495,65 @@ func TestLoadConfig(t *testing.T) {
 
 		if cfg.JWT.AccessTTL != 900*time.Second {
 			t.Errorf("JWT.AccessTTL = %v, want %v", cfg.JWT.AccessTTL, 900*time.Second)
+		}
+	})
+
+	t.Run("defaults JWT refresh TTL to 172800 seconds when variable is missing", func(t *testing.T) {
+		clearLoadConfigEnv(t)
+		envFile := writeEnvironmentFile(t, "APP_ENV=dev\nDATABASE_URL=postgres://golist:secret@localhost:5432/golist\n")
+
+		cfg, err := LoadConfig(Options{Environment: EnvDevelopment, EnvFile: envFile})
+		if err != nil {
+			t.Fatalf("LoadConfig() unexpected error: %v", err)
+		}
+
+		if cfg.JWT.RefreshTTL != 172800*time.Second {
+			t.Errorf("JWT.RefreshTTL = %v, want %v", cfg.JWT.RefreshTTL, 172800*time.Second)
+		}
+	})
+
+	t.Run("rejects non numeric JWT refresh TTL", func(t *testing.T) {
+		clearLoadConfigEnv(t)
+		envFile := writeEnvironmentFile(
+			t,
+			"APP_ENV=dev\nDATABASE_URL=postgres://golist:secret@localhost:5432/golist\nJWT_REFRESH_TTL_SECONDS=abc\n",
+		)
+
+		_, err := LoadConfig(Options{Environment: EnvDevelopment, EnvFile: envFile})
+		if err == nil {
+			t.Fatal("LoadConfig() expected error, got nil")
+		}
+		if !strings.Contains(err.Error(), "JWT_REFRESH_TTL_SECONDS must be an integer") {
+			t.Errorf("error = %q, want JWT refresh TTL integer validation", err)
+		}
+	})
+
+	t.Run("rejects zero or negative JWT refresh TTL", func(t *testing.T) {
+		tests := []struct {
+			name  string
+			value string
+		}{
+			{name: "zero", value: "0"},
+			{name: "negative", value: "-10"},
+		}
+
+		for _, tt := range tests {
+			tt := tt
+			t.Run(tt.name, func(t *testing.T) {
+				clearLoadConfigEnv(t)
+				envFile := writeEnvironmentFile(
+					t,
+					"APP_ENV=dev\nDATABASE_URL=postgres://golist:secret@localhost:5432/golist\nJWT_REFRESH_TTL_SECONDS="+tt.value+"\n",
+				)
+
+				_, err := LoadConfig(Options{Environment: EnvDevelopment, EnvFile: envFile})
+				if err == nil {
+					t.Fatal("LoadConfig() expected error, got nil")
+				}
+				if !strings.Contains(err.Error(), "JWT refresh TTL must be greater than zero") {
+					t.Errorf("error = %q, want JWT refresh TTL validation", err)
+				}
+			})
 		}
 	})
 

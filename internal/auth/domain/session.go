@@ -11,7 +11,7 @@ type Session struct {
 	UserID    uuid.UUID
 	CreatedAt time.Time
 	ExpiresAt time.Time
-	RevokedAt time.Time
+	RevokedAt *time.Time
 }
 
 type CreateSessionDTO struct {

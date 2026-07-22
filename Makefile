@@ -10,6 +10,7 @@ BIN_PATH ?= $(BIN_DIR)/$(APP_NAME)
 MIGRATIONS_DIR ?= ./migrations
 ENV ?= dev
 ENV_FILE := .env.$(ENV)
+TEST_ENV_FILE ?= .env.test
 COMPOSE := docker compose --env-file $(ENV_FILE)
 POSTGRES_SERVICE := postgres
 
@@ -23,7 +24,7 @@ COMMIT_MSG_FILE ?= $(HOME)/commit.md
 DIFF_FILE ?= $(HOME)/diff
 
 .PHONY: help setup env-check db-up db-down db-status db-logs db-shell db-reset \
-	db-setup mod-init tidy fmt vet lint test test-race build run \
+	db-setup mod-init tidy fmt vet lint test test-integration test-race build run \
 	clean check migrate migrate-up migrate-down migrate-version migrate-create \
 	migration-create swagger-up swagger-down swagger-logs \
 	commit diff push pull gitlog pullmain gh-pr-create gh-pr-view gh-pr-checkout \
@@ -76,6 +77,14 @@ lint: ## Run golangci-lint, if installed
 
 test: ## Run tests
 	@go test ./...
+
+test-integration: ## Run PostgreSQL integration tests using .env.test
+	@if [ ! -f "$(TEST_ENV_FILE)" ]; then \
+		echo "Error: test environment file not found: $(TEST_ENV_FILE)"; \
+		exit 1; \
+	fi
+	@set -a; . "$(TEST_ENV_FILE)"; set +a; \
+		go test -count=1 -v ./internal/integration
 
 test-race: ## Run tests with the race detector
 	@go test -race ./...

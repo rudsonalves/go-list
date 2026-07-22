@@ -137,6 +137,7 @@ paths:
                 value:
                   email: ada@example.com
                   password: secure123
+                  client_id: golist-swagger
       responses:
         "200":
           description: Login efetuado com sucesso
@@ -152,6 +153,7 @@ paths:
                   value:
                     data:
                       access_token: access.jwt.token
+                      refresh_token: opaque.refresh.token
                       token_type: Bearer
                       expires_in: 900
         "400":
@@ -171,7 +173,7 @@ paths:
                       message: invalid request body
                       request_id: 9f94db2e0fbe67a03f3e3f4a8f8b2c8f
         "401":
-          description: Credenciais inválidas
+          description: Credenciais inválidas ou cliente não autorizado
           headers:
             X-Request-ID:
               $ref: "#/components/headers/XRequestID"
@@ -191,6 +193,12 @@ paths:
                       code: UNAUTHORIZED
                       message: invalid email or password
                       request_id: 9f94db2e0fbe67a03f3e3f4a8f8b2c8f
+                client_not_allowed:
+                  value:
+                    error:
+                      code: UNAUTHORIZED
+                      message: client not allowed
+                      request_id: 9f94db2e0fbe67a03f3e3f4a8f8b2c8f
         "500":
           description: Erro interno do servidor
           headers:
@@ -207,6 +215,72 @@ paths:
                       code: INTERNAL_ERROR
                       message: Erro interno do servidor.
                       request_id: 9f94db2e0fbe67a03f3e3f4a8f8b2c8f
+
+  /auth/refresh:
+    post:
+      tags:
+        - Auth
+      summary: Renovar autenticação
+      description: Valida um refresh token ativo e emite um novo access token.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshRequest"
+      responses:
+        "200":
+          description: Access token renovado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RefreshResponse"
+        "400":
+          description: JSON inválido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Refresh token inválido, expirado ou revogado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Erro interno do servidor
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /auth/logout:
+    post:
+      tags:
+        - Auth
+      summary: Logout
+      description: Revoga o refresh token apresentado.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RefreshRequest"
+      responses:
+        "204":
+          description: Refresh token revogado
+        "400":
+          description: JSON inválido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Erro interno do servidor
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
 components:
   parameters:
@@ -275,12 +349,16 @@ components:
       required:
         - email
         - password
+        - client_id
       properties:
         email:
           type: string
           format: email
         password:
           type: string
+        client_id:
+          type: string
+          description: "Identificador do cliente autorizado pela API (ex.: golist-mobile, golist-swagger)."
 
     LoginResponse:
       type: object
@@ -294,12 +372,16 @@ components:
       type: object
       required:
         - access_token
+        - refresh_token
         - token_type
         - expires_in
       properties:
         access_token:
           type: string
           description: JWT de acesso.
+        refresh_token:
+          type: string
+          description: Credencial opaca usada somente na renovação e no logout.
         token_type:
           type: string
           example: Bearer
@@ -308,6 +390,36 @@ components:
           format: int64
           minimum: 0
           description: Tempo restante de validade do token em segundos.
+
+    RefreshRequest:
+      type: object
+      required:
+        - refresh_token
+      properties:
+        refresh_token:
+          type: string
+
+    RefreshResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          type: object
+          required:
+            - access_token
+            - token_type
+            - expires_in
+          properties:
+            access_token:
+              type: string
+            token_type:
+              type: string
+              example: Bearer
+            expires_in:
+              type: integer
+              format: int64
+              minimum: 0
 
     ErrorResponse:
       type: object

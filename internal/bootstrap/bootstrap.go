@@ -105,6 +105,10 @@ func LoadConfig(opt Options) (Config, error) {
 		clientIDs[i] = strings.TrimSpace(clientIDs[i])
 	}
 
+	refreshTTL, err := envTime("JWT_REFRESH_TTL_SECONDS", 2*24*60*60)
+	if err != nil {
+		return Config{}, err
+	}
 	cfg := Config{
 		Environment:   env,
 		Port:          envOrDefault("PORT", "8080"),
@@ -119,13 +123,15 @@ func LoadConfig(opt Options) (Config, error) {
 			ConnMaxLifetime: dbConnMaxLifetime,
 		},
 		JWT: JWTConfig{
-			Secret:    secret,
-			Issuer:    os.Getenv("JWT_ISSUER"),
-			Audience:  os.Getenv("JWT_AUDIENCE"),
-			ClientIDs: clientIDs,
-			AccessTTL: accessTTL,
+			Secret:     secret,
+			Issuer:     os.Getenv("JWT_ISSUER"),
+			Audience:   os.Getenv("JWT_AUDIENCE"),
+			ClientIDs:  clientIDs,
+			AccessTTL:  accessTTL,
+			RefreshTTL: refreshTTL,
 		},
 	}
+
 	return cfg, cfg.validate()
 }
 

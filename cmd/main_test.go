@@ -1,13 +1,48 @@
 package main
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/rudsonalves/go-list/internal/bootstrap"
 )
+
+func TestMainRejectsInvalidFlags(t *testing.T) {
+	if os.Getenv("GOLIST_TEST_INVOKE_MAIN") == "1" {
+		os.Args = []string{"golist", "-definitely-invalid"}
+		main()
+		return
+	}
+
+	command := exec.Command(os.Args[0], "-test.run=^TestMainRejectsInvalidFlags$")
+	command.Env = append(os.Environ(), "GOLIST_TEST_INVOKE_MAIN=1")
+	output, err := command.CombinedOutput()
+	if err == nil {
+		t.Fatal("main() with invalid flags unexpectedly succeeded")
+	}
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
+		t.Fatalf("main() error = %v, want exit code 1", err)
+	}
+	if !strings.Contains(string(output), "invalid flags") {
+		t.Fatalf("main() output = %q, want invalid flags", output)
+	}
+}
+
+func TestSimulatePanic(t *testing.T) {
+	defer func() {
+		if got := recover(); got != "falha simulada" {
+			t.Fatalf("panic = %#v, want %q", got, "falha simulada")
+		}
+	}()
+	simulatePanic(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/debug/panic", nil))
+}
 
 func TestNewServer(t *testing.T) {
 	t.Parallel()

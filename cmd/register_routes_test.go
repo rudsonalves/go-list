@@ -26,7 +26,12 @@ func TestAuthLoginRouteIsPublicAndReturnsExpectedEnvelope(t *testing.T) {
 		token:     "route.jwt.token",
 		expiresAt: time.Now().Add(15 * time.Minute),
 	}
-	authHandler := authtransport.NewHandler(authapp.NewAuthService(authenticator, issuer))
+	authHandler := authtransport.NewHandler(authapp.NewAuthService(
+		authenticator,
+		issuer,
+		&routeRefreshTokens{issueResult: authapp.RefreshTokenResult{Token: "route.refresh.token"}},
+	),
+	)
 
 	userHandler := usertransport.NewHandler(userapp.NewService(
 		&routeUserRepo{},
@@ -78,8 +83,121 @@ func TestAuthLoginRouteIsPublicAndReturnsExpectedEnvelope(t *testing.T) {
 	if data["access_token"] != "route.jwt.token" {
 		t.Fatalf("data.access_token = %v, want %q", data["access_token"], "route.jwt.token")
 	}
+	if data["refresh_token"] != "route.refresh.token" {
+		t.Fatalf("data.refresh_token = %v, want %q", data["refresh_token"], "route.refresh.token")
+	}
 	if data["token_type"] != "Bearer" {
 		t.Fatalf("data.token_type = %v, want %q", data["token_type"], "Bearer")
+	}
+}
+
+func TestAuthRefreshRouteIsPublicAndReturnsExpectedEnvelope(t *testing.T) {
+	issuer := &routeTokenIssuer{
+		token:     "refreshed.jwt.token",
+		expiresAt: time.Now().Add(15 * time.Minute),
+	}
+	refreshTokens := &routeRefreshTokens{
+		authenticateResult: authapp.RefreshIdentity{
+			UserID:   uuid.MustParse("137c1c13-d81e-4dc5-8118-a41b4a99d253"),
+			ClientID: "golist-swagger",
+		},
+	}
+	authHandler := authtransport.NewHandler(authapp.NewAuthService(
+		&routeAuthAuthenticator{},
+		issuer,
+		refreshTokens,
+	))
+	userHandler := usertransport.NewHandler(userapp.NewService(
+		&routeUserRepo{},
+		&routePasswordHasher{},
+	))
+	handler := newMiddleware(
+		bootstrap.Config{AllowedOrigin: "http://localhost:5173"},
+		userHandler,
+		authHandler,
+	)
+
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(
+		http.MethodPost,
+		"/auth/refresh",
+		bytes.NewBufferString(`{"refresh_token":"route.refresh.token"}`),
+	)
+
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusOK)
+	}
+	if got := recorder.Header().Get("WWW-Authenticate"); got != "" {
+		t.Fatalf("WWW-Authenticate = %q, want empty for public route", got)
+	}
+	if refreshTokens.authenticateCalls != 1 {
+		t.Fatalf("Authenticate() call count = %d, want 1", refreshTokens.authenticateCalls)
+	}
+	if refreshTokens.authenticateToken != "route.refresh.token" {
+		t.Fatalf("Authenticate() token = %q, want %q", refreshTokens.authenticateToken, "route.refresh.token")
+	}
+	if issuer.userID != refreshTokens.authenticateResult.UserID {
+		t.Fatalf("Issue() userID = %s, want %s", issuer.userID, refreshTokens.authenticateResult.UserID)
+	}
+	if issuer.clientID != "golist-swagger" {
+		t.Fatalf("Issue() clientID = %q, want %q", issuer.clientID, "golist-swagger")
+	}
+
+	var body map[string]map[string]any
+	if err := json.NewDecoder(recorder.Body).Decode(&body); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	data := body["data"]
+	if data["access_token"] != "refreshed.jwt.token" {
+		t.Fatalf("data.access_token = %v, want %q", data["access_token"], "refreshed.jwt.token")
+	}
+	if data["token_type"] != "Bearer" {
+		t.Fatalf("data.token_type = %v, want %q", data["token_type"], "Bearer")
+	}
+}
+
+func TestAuthLogoutRouteIsPublicAndReturnsNoContent(t *testing.T) {
+	refreshTokens := &routeRefreshTokens{}
+	authHandler := authtransport.NewHandler(authapp.NewAuthService(
+		&routeAuthAuthenticator{},
+		&routeTokenIssuer{},
+		refreshTokens,
+	))
+	userHandler := usertransport.NewHandler(userapp.NewService(
+		&routeUserRepo{},
+		&routePasswordHasher{},
+	))
+	handler := newMiddleware(
+		bootstrap.Config{AllowedOrigin: "http://localhost:5173"},
+		userHandler,
+		authHandler,
+	)
+
+	recorder := httptest.NewRecorder()
+	request := httptest.NewRequest(
+		http.MethodPost,
+		"/auth/logout",
+		bytes.NewBufferString(`{"refresh_token":"route.refresh.token"}`),
+	)
+
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusNoContent)
+	}
+	if got := recorder.Header().Get("WWW-Authenticate"); got != "" {
+		t.Fatalf("WWW-Authenticate = %q, want empty for public route", got)
+	}
+	if refreshTokens.revokeCalls != 1 {
+		t.Fatalf("Revoke() call count = %d, want 1", refreshTokens.revokeCalls)
+	}
+	if refreshTokens.revokeToken != "route.refresh.token" {
+		t.Fatalf("Revoke() token = %q, want %q", refreshTokens.revokeToken, "route.refresh.token")
+	}
+	if recorder.Body.Len() != 0 {
+		t.Fatalf("response body length = %d, want 0", recorder.Body.Len())
 	}
 }
 
@@ -109,13 +227,15 @@ type routeTokenIssuer struct {
 	token     string
 	expiresAt time.Time
 	err       error
+	userID    uuid.UUID
 	clientID  string
 }
 
 func (s *routeTokenIssuer) Issue(
-	_ uuid.UUID,
+	userID uuid.UUID,
 	clientID string,
 ) (string, time.Time, error) {
+	s.userID = userID
 	s.clientID = clientID
 	if s.err != nil {
 		return "", time.Time{}, s.err
@@ -154,4 +274,53 @@ func (s *routePasswordHasher) Hash(password string) (string, error) {
 
 func (s *routePasswordHasher) Compare(_, _ string) error {
 	return nil
+}
+
+type routeRefreshTokens struct {
+	issueResult        authapp.RefreshTokenResult
+	issueErr           error
+	issueCalls         int
+	authenticateResult authapp.RefreshIdentity
+	authenticateErr    error
+	authenticateToken  string
+	authenticateCalls  int
+	revokeErr          error
+	revokeToken        string
+	revokeCalls        int
+}
+
+func (s *routeRefreshTokens) Issue(
+	_ context.Context,
+	_ uuid.UUID,
+	_ string,
+) (authapp.RefreshTokenResult, error) {
+	s.issueCalls++
+	if s.issueErr != nil {
+		return authapp.RefreshTokenResult{}, s.issueErr
+	}
+	if s.issueResult.Token == "" {
+		return authapp.RefreshTokenResult{Token: "route.refresh.token"}, nil
+	}
+	return s.issueResult, nil
+}
+
+func (s *routeRefreshTokens) Authenticate(
+	_ context.Context,
+	token string,
+) (authapp.RefreshIdentity, error) {
+	s.authenticateCalls++
+	s.authenticateToken = token
+	if s.authenticateErr != nil {
+		return authapp.RefreshIdentity{}, s.authenticateErr
+	}
+	return s.authenticateResult, nil
+}
+
+func (s *routeRefreshTokens) Revoke(
+	_ context.Context,
+	token string,
+) error {
+	s.revokeCalls++
+	s.revokeToken = token
+	return s.revokeErr
 }

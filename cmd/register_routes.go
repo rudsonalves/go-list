@@ -19,6 +19,14 @@ func registerPublicRoutes(
 		"POST /auth/login",
 		httphandler.Handle(authHandler.Login),
 	)
+	router.Handle(
+		"POST /auth/refresh",
+		httphandler.Handle(authHandler.Refresh),
+	)
+	router.Handle(
+		"POST /auth/logout",
+		httphandler.Handle(authHandler.Logout),
+	)
 }
 
 func registerAuthenticatedRoutes(router routeRegister) {

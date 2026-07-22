@@ -106,16 +106,23 @@ curl -i -X POST "http://localhost:8080/users" \
 
 `POST /auth/login`
 
-Authenticates with email and password and returns a Bearer access token.
+Authenticates with email, password, and a client identifier and returns access and refresh tokens.
 
 ### Body
 
 ```json
 {
   "email": "ada@example.com",
-  "password": "secure123"
+  "password": "secure123",
+  "client_id": "golist-swagger"
 }
 ```
+
+### Fields
+
+- `email`: required
+- `password`: required
+- `client_id`: required — identifier of a client configured in the API (e.g. `golist-mobile`, `golist-swagger`)
 
 ### 200 response
 
@@ -123,6 +130,7 @@ Authenticates with email and password and returns a Bearer access token.
 {
   "data": {
     "access_token": "access.jwt.token",
+    "refresh_token": "opaque.refresh.token",
     "token_type": "Bearer",
     "expires_in": 900
   }
@@ -135,6 +143,7 @@ Authenticates with email and password and returns a Bearer access token.
   - invalid JSON body (`invalid request body`)
 - `401 UNAUTHORIZED`
   - invalid credentials (`invalid email or password`)
+  - unauthorized client (`client not allowed`)
   - response header: `WWW-Authenticate: Bearer`
 - `500 INTERNAL_ERROR`
   - internal failure (`Erro interno do servidor.`)
@@ -146,8 +155,47 @@ curl -i -X POST "http://localhost:8080/auth/login" \
   -H "Content-Type: application/json" \
   -d '{
     "email": "ada@example.com",
-    "password": "secure123"
+    "password": "secure123",
+    "client_id": "golist-swagger"
   }'
+```
+
+## 3) Refresh authentication
+
+`POST /auth/refresh`
+
+Accepts an active refresh token and returns a new access token.
+
+```json
+{
+  "refresh_token": "opaque.refresh.token"
+}
+```
+
+### 200 response
+
+```json
+{
+  "data": {
+    "access_token": "new.access.jwt.token",
+    "token_type": "Bearer",
+    "expires_in": 900
+  }
+}
+```
+
+An unknown, expired, or revoked refresh token produces `401 UNAUTHORIZED`.
+
+## 4) Logout
+
+`POST /auth/logout`
+
+Revokes the presented refresh token and returns `204 No Content`. The operation is idempotent.
+
+```json
+{
+  "refresh_token": "opaque.refresh.token"
+}
 ```
 
 ## Standard error codes
