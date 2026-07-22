@@ -123,65 +123,66 @@ func (s *SQLListRepository) FindByID(
 	return list, nil
 }
 
+func (s *SQLListRepository) ListByMember(
+	ctx context.Context,
+	userID uuid.UUID,
+) ([]domain.ShoppingList, error) {
+	const query = `
+	SELECT l.id, l.name, l.created_at, l.updated_at
+		FROM shopping_lists AS l
+		JOIN memberships AS m ON m.list_id = l.id
+		WHERE m.user_id = $1
+		ORDER BY l.created_at, l.id
+	`
+
+	rows, err := s.db.QueryContext(
+		ctx,
+		query,
+		userID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf(
+			"list lists for member %s: %w",
+			userID,
+			err,
+		)
+	}
+	defer rows.Close()
+
+	var lists []domain.ShoppingList
+	for rows.Next() {
+		var list domain.ShoppingList
+		if err := rows.Scan(
+			&list.ID,
+			&list.Name,
+			&list.CreatedAt,
+			&list.UpdatedAt,
+		); err != nil {
+			return nil, fmt.Errorf(
+				"scan list for member %s: %w",
+				userID,
+				err,
+			)
+		}
+
+		lists = append(lists, list)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf(
+			"iterate lists for member %s: %w",
+			userID,
+			err,
+		)
+	}
+
+	return lists, nil
+}
+
 func translateListError(err error) error {
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.ErrListNotFound
 	}
 
 	return fmt.Errorf("access lists: %w", err)
-}
-
-type SQLMembershipRepository struct {
-	db *sql.DB
-}
-
-var _ domain.MembershipRepository = (*SQLMembershipRepository)(nil)
-
-func NewSQLMembershipRepository(
-	db *sql.DB,
-) *SQLMembershipRepository {
-	return &SQLMembershipRepository{db: db}
-}
-
-func (r *SQLMembershipRepository) Find(
-	ctx context.Context,
-	listID uuid.UUID,
-	userID uuid.UUID,
-) (domain.Membership, error) {
-	const query = `
-		SELECT id, list_id, user_id, role, created_at
-		FROM memberships
-		WHERE list_id = $1 AND user_id = $2
-	`
-	var membership domain.Membership
-	err := r.db.QueryRowContext(
-		ctx,
-		query,
-		listID,
-		userID,
-	).Scan(
-		&membership.ID,
-		&membership.ListID,
-		&membership.UserID,
-		&membership.Role,
-		&membership.CreatedAt,
-	)
-	if err != nil {
-		return domain.Membership{}, fmt.Errorf(
-			"find membership for list %s and user %s: %w",
-			listID,
-			userID,
-			translateMembershipError(err),
-		)
-	}
-
-	return membership, nil
-}
-
-func translateMembershipError(err error) error {
-	if errors.Is(err, sql.ErrNoRows) {
-		return domain.ErrMembershipNotFound
-	}
-
-	return err
 }

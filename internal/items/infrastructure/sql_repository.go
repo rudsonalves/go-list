@@ -3,6 +3,7 @@ package infrastructure
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -22,14 +23,14 @@ var _ domain.ItemRepository = (*SQLItemRepository)(nil)
 func (r *SQLItemRepository) Create(
 	ctx context.Context,
 	listID uuid.UUID,
-	userID uuid.UUID,
-	name string,
+	description string,
+	quantity int,
 ) (domain.ShoppingItem, error) {
 	item := domain.ShoppingItem{
 		ID:          uuid.New(),
 		ListID:      listID,
-		Description: name,
-		Quantity:    1,
+		Description: description,
+		Quantity:    quantity,
 		Status:      domain.ItemPending,
 	}
 
@@ -116,13 +117,6 @@ func (r *SQLItemRepository) ListByList(
 	return items, nil
 }
 
-func translateItemError(err error) error {
-	if err == sql.ErrNoRows {
-		return domain.ErrItemNotFound
-	}
-	return err
-}
-
 func (r *SQLItemRepository) Update(
 	ctx context.Context,
 	id uuid.UUID,
@@ -202,4 +196,47 @@ func (r *SQLItemRepository) Delete(
 	}
 
 	return nil
+}
+
+func (r *SQLItemRepository) FindByID(
+	ctx context.Context,
+	id uuid.UUID,
+) (domain.ShoppingItem, error) {
+	const query = `
+		SELECT
+			id, list_id, description, quantity, status,
+			created_at, updated_at
+		FROM shopping_items
+		WHERE id = $1
+	`
+
+	var item domain.ShoppingItem
+	err := r.db.QueryRowContext(ctx, query, id).Scan(
+		&item.ID,
+		&item.ListID,
+		&item.Description,
+		&item.Quantity,
+		&item.Status,
+		&item.CreatedAt,
+		&item.UpdatedAt,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.ShoppingItem{}, domain.ErrItemNotFound
+	}
+	if err != nil {
+		return domain.ShoppingItem{}, fmt.Errorf(
+			"consultar item %s: %w",
+			id,
+			err,
+		)
+	}
+
+	return item, nil
+}
+
+func translateItemError(err error) error {
+	if err == sql.ErrNoRows {
+		return domain.ErrItemNotFound
+	}
+	return err
 }

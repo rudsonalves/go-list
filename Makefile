@@ -10,6 +10,7 @@ BIN_PATH ?= $(BIN_DIR)/$(APP_NAME)
 MIGRATIONS_DIR ?= ./migrations
 ENV ?= dev
 ENV_FILE := .env.$(ENV)
+TEST_ENV_FILE ?= .env.test
 COMPOSE := docker compose --env-file $(ENV_FILE)
 POSTGRES_SERVICE := postgres
 
@@ -23,9 +24,9 @@ COMMIT_MSG_FILE ?= $(HOME)/commit.md
 DIFF_FILE ?= $(HOME)/diff
 
 .PHONY: help setup env-check db-up db-down db-status db-logs db-shell db-reset \
-	db-setup mod-init tidy fmt vet lint test test-race build run \
+	db-setup mod-init tidy fmt vet lint test test-integration test-race build run \
 	clean check migrate migrate-up migrate-down migrate-version migrate-create \
-	migration-create \
+	migration-create swagger-up swagger-down swagger-logs \
 	commit diff push pull gitlog pullmain gh-pr-create gh-pr-view gh-pr-checkout \
 	dev stag prod
 
@@ -77,6 +78,14 @@ lint: ## Run golangci-lint, if installed
 test: ## Run tests
 	@go test ./...
 
+test-integration: ## Run PostgreSQL integration tests using .env.test
+	@if [ ! -f "$(TEST_ENV_FILE)" ]; then \
+		echo "Error: test environment file not found: $(TEST_ENV_FILE)"; \
+		exit 1; \
+	fi
+	@set -a; . "$(TEST_ENV_FILE)"; set +a; \
+		go test -count=1 -v ./internal/integration
+
 test-race: ## Run tests with the race detector
 	@go test -race ./...
 
@@ -109,6 +118,13 @@ env-check:
 		echo "Error: environment file not found: $(ENV_FILE)"; \
 		exit 1; \
 	fi
+
+colima-start: ## Start Colima (macOS) for Docker
+	@if ! command -v colima >/dev/null 2>&1; then \
+		echo "Error: colima not installed. Install: https://github.com/abiosoft/colima"; \
+		exit 1; \
+	fi
+	@colima start
 
 db-up: env-check ## Start PostgreSQL (usage: make db-up ENV=dev)
 	@$(COMPOSE) up -d --wait $(POSTGRES_SERVICE)
@@ -192,6 +208,17 @@ migrate-create: ## Create migration files (usage: make migrate-create NAME=creat
 	migrate create -ext sql -dir $(MIGRATIONS_DIR) -seq "$$name"
 
 migration-create: migrate-create ## Alias for migrate-create
+
+# API documentation
+swagger-up: env-check ## Start Swagger UI at http://localhost:8081
+	@$(COMPOSE) up -d swagger-ui
+	@echo "Swagger UI: http://localhost:8081"
+
+swagger-down: env-check ## Stop and remove the Swagger UI container
+	@$(COMPOSE) rm -f -s swagger-ui
+
+swagger-logs: env-check ## Follow Swagger UI logs
+	@$(COMPOSE) logs -f swagger-ui
 
 # Git and workflow
 commit: ## Commit using the file defined in COMMIT_MSG_FILE

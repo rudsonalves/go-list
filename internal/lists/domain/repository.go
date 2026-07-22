@@ -17,6 +17,11 @@ type ListRepository interface {
 		ctx context.Context,
 		id uuid.UUID,
 	) (ShoppingList, error)
+
+	ListByMember(
+		ctx context.Context,
+		userID uuid.UUID,
+	) ([]ShoppingList, error)
 }
 
 type MembershipRepository interface {

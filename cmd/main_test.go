@@ -1,13 +1,49 @@
 package main
 
 import (
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"strings"
 	"testing"
 	"time"
 
+	authtransport "github.com/rudsonalves/go-list/internal/auth/transport"
 	"github.com/rudsonalves/go-list/internal/bootstrap"
 )
+
+func TestMainRejectsInvalidFlags(t *testing.T) {
+	if os.Getenv("GOLIST_TEST_INVOKE_MAIN") == "1" {
+		os.Args = []string{"golist", "-definitely-invalid"}
+		main()
+		return
+	}
+
+	command := exec.Command(os.Args[0], "-test.run=^TestMainRejectsInvalidFlags$")
+	command.Env = append(os.Environ(), "GOLIST_TEST_INVOKE_MAIN=1")
+	output, err := command.CombinedOutput()
+	if err == nil {
+		t.Fatal("main() with invalid flags unexpectedly succeeded")
+	}
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
+		t.Fatalf("main() error = %v, want exit code 1", err)
+	}
+	if !strings.Contains(string(output), "invalid flags") {
+		t.Fatalf("main() output = %q, want invalid flags", output)
+	}
+}
+
+func TestSimulatePanic(t *testing.T) {
+	defer func() {
+		if got := recover(); got != "falha simulada" {
+			t.Fatalf("panic = %#v, want %q", got, "falha simulada")
+		}
+	}()
+	simulatePanic(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/debug/panic", nil))
+}
 
 func TestNewServer(t *testing.T) {
 	t.Parallel()
@@ -37,7 +73,14 @@ func TestNewMiddlewareAppliesCommonMiddleware(t *testing.T) {
 	t.Parallel()
 
 	const allowedOrigin = "http://localhost:5173"
-	handler := newMiddleware(bootstrap.Config{AllowedOrigin: allowedOrigin})
+	handler := newMiddleware(
+		bootstrap.Config{AllowedOrigin: allowedOrigin},
+		nil,
+		nil,
+		nil,
+		nil,
+		nil,
+	)
 	req := httptest.NewRequest(http.MethodOptions, "/users", nil)
 	req.Header.Set("Origin", allowedOrigin)
 	req.Header.Set("X-Request-ID", "request-id-for-test")
@@ -63,17 +106,55 @@ func TestNewMiddlewareProtectsAuthenticatedRoutes(t *testing.T) {
 
 	handler := newMiddleware(bootstrap.Config{
 		AllowedOrigin: "http://localhost:5173",
-	})
-	req := httptest.NewRequest(http.MethodGet, "/users", nil)
-	recorder := httptest.NewRecorder()
+	}, nil, nil, authtransport.NewAuthentication(nil), nil, nil)
 
-	handler.ServeHTTP(recorder, req)
-
-	if recorder.Code != http.StatusUnauthorized {
-		t.Errorf("status = %d, want %d", recorder.Code, http.StatusUnauthorized)
+	tests := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/lists"},
+		{http.MethodPost, "/lists"},
+		{http.MethodGet, "/lists/8b150353-ea10-4513-a559-32071a190310"},
+		{http.MethodPost, "/lists/8b150353-ea10-4513-a559-32071a190310/items"},
+		{http.MethodPatch, "/items/9a34e683-e1bc-4b03-af0e-a437c252fd06"},
 	}
+	for _, tt := range tests {
+		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
+			req := httptest.NewRequest(tt.method, tt.path, nil)
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, req)
 
-	if got := recorder.Header().Get("WWW-Authenticate"); got != "Bearer" {
-		t.Errorf("WWW-Authenticate = %q, want %q", got, "Bearer")
+			if recorder.Code != http.StatusUnauthorized {
+				t.Errorf("status = %d, want %d", recorder.Code, http.StatusUnauthorized)
+			}
+			if got := recorder.Header().Get("WWW-Authenticate"); got != "Bearer" {
+				t.Errorf("WWW-Authenticate = %q, want %q", got, "Bearer")
+			}
+		})
+	}
+}
+
+func TestNewMiddlewareDoesNotProtectUsersIndex(t *testing.T) {
+	t.Parallel()
+
+	handler := newMiddleware(
+		bootstrap.Config{AllowedOrigin: "http://localhost:5173"},
+		nil,
+		nil,
+		authtransport.NewAuthentication(nil),
+		nil,
+		nil,
+	)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(
+		recorder,
+		httptest.NewRequest(http.MethodGet, "/users", nil),
+	)
+
+	if recorder.Code != http.StatusMethodNotAllowed {
+		t.Errorf("status = %d, want %d", recorder.Code, http.StatusMethodNotAllowed)
+	}
+	if got := recorder.Header().Get("WWW-Authenticate"); got != "" {
+		t.Errorf("WWW-Authenticate = %q, want empty", got)
 	}
 }

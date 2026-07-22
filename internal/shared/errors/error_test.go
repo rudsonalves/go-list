@@ -87,13 +87,41 @@ func TestAppErrorConstructors(t *testing.T) {
 				Err:     cause,
 			},
 		},
+		{
+			name: "unauthorized",
+			newErr: func() *AppError {
+				return NewUnauthorized("Não autorizado.", cause)
+			},
+			wantErr: AppError{
+				Code:    ErrCodeUnauthorized,
+				Message: "Não autorizado.",
+				Err:     cause,
+			},
+		},
+		{
+			name: "forbidden",
+			newErr: func() *AppError {
+				return NewForbidden("Operação não permitida.", cause)
+			},
+			wantErr: AppError{
+				Code:    ErrCodeForbidden,
+				Message: "Operação não permitida.",
+				Err:     cause,
+			},
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			got := tt.newErr()
-			if !reflect.DeepEqual(*got, tt.wantErr) {
-				t.Errorf("constructor result = %#v, want %#v", *got, tt.wantErr)
+			if got.Code != tt.wantErr.Code {
+				t.Errorf("Code = %q, want %q", got.Code, tt.wantErr.Code)
+			}
+			if got.Message != tt.wantErr.Message {
+				t.Errorf("Message = %q, want %q", got.Message, tt.wantErr.Message)
+			}
+			if !errors.Is(got, tt.wantErr.Err) {
+				t.Errorf("error %v does not wrap %v", got, tt.wantErr.Err)
 			}
 			if !errors.Is(got, cause) {
 				t.Error("constructed error does not wrap the provided cause")

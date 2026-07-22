@@ -17,6 +17,10 @@ O domínio central inclui:
 ## Documentação
 
 - Documento principal do projeto: docs/projeto.md
+- Documentação da API (Markdown): docs/api.md
+- API documentation (English): docs/api.en.md
+- Swagger/OpenAPI (login e cadastro): docs/swagger/openapi.yaml
+- Guia de uso do Swagger: docs/swagger/README.md
 - Guia operacional para agentes de IA: AGENTS.md
 
 ## Direção Arquitetural
@@ -43,6 +47,25 @@ Persistência planejada:
 Regra de banco de dados:
 
 - toda criação e atualização de schema deve ser feita exclusivamente por migrations.
+
+## Testes
+
+Execute a suíte unitária com:
+
+```bash
+make test
+```
+
+Os testes de integração usam um PostgreSQL exclusivo configurado em `.env.test`.
+Crie o arquivo local a partir de `.env.test.example`, inicie o banco e execute:
+
+```bash
+docker compose --env-file .env.test up -d --wait postgres
+make test-integration
+```
+
+A variável `GOLIST_TEST_DATABASE_URL` deve apontar somente para um banco de testes.
+Cada teste cria e remove seu próprio schema isolado.
 
 ## Contrato de Resposta da API
 

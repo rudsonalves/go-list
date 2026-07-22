@@ -10,8 +10,8 @@ type ItemRepository interface {
 	Create(
 		ctx context.Context,
 		listID uuid.UUID,
-		userID uuid.UUID,
-		name string,
+		description string,
+		quantity int,
 	) (ShoppingItem, error)
 
 	ListByList(
@@ -31,4 +31,9 @@ type ItemRepository interface {
 		ctx context.Context,
 		id uuid.UUID,
 	) error
+
+	FindByID(
+		ctx context.Context,
+		id uuid.UUID,
+	) (ShoppingItem, error)
 }

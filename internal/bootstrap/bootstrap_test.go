@@ -171,7 +171,20 @@ var loadConfigEnvKeys = []string{
 	"DB_MAX_IDLE_CONNS",
 	"DB_CONN_MAX_IDLE_TIME_SECONDS",
 	"DB_CONN_MAX_LIFETIME_SECONDS",
+	"JWT_SECRET_BASE64",
+	"JWT_ISSUER",
+	"JWT_AUDIENCE",
+	"JWT_CLIENT_IDS",
+	"JWT_ACCESS_TTL_SECONDS",
+	"JWT_REFRESH_TTL_SECONDS",
 }
+
+const (
+	testJWTSecretBase64 = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="
+	testJWTIssuer       = "golist-test"
+	testJWTAudience     = "golist-clients"
+	testJWTClientIDs    = "golist-mobile,golist-swagger"
+)
 
 // clearLoadConfigEnv unsets all env vars that LoadConfig reads and restores
 // them when the test finishes. This prevents godotenv state leakage between
@@ -326,6 +339,224 @@ func TestLoadConfig(t *testing.T) {
 		}
 	})
 
+	t.Run("rejects invalid JWT secret base64", func(t *testing.T) {
+		clearLoadConfigEnv(t)
+		envFile := writeEnvironmentFile(t, "APP_ENV=dev\nJWT_SECRET_BASE64=not-base64\n")
+
+		_, err := LoadConfig(Options{Environment: EnvDevelopment, EnvFile: envFile})
+		if err == nil {
+			t.Fatal("LoadConfig() expected error, got nil")
+		}
+		if !strings.Contains(err.Error(), "decode JWT secret") {
+			t.Errorf("error = %q, want JWT decode failure", err)
+		}
+	})
+
+	t.Run("rejects decoded JWT secret shorter than 32 bytes", func(t *testing.T) {
+		clearLoadConfigEnv(t)
+		envFile := writeEnvironmentFile(
+			t,
+			"APP_ENV=dev\nJWT_SECRET_BASE64=YWFhYQ==\n",
+		)
+
+		_, err := LoadConfig(Options{Environment: EnvDevelopment, EnvFile: envFile})
+		if err == nil {
+			t.Fatal("LoadConfig() expected error, got nil")
+		}
+		if !strings.Contains(err.Error(), "JWT secret must be at least 32 bytes long") {
+			t.Errorf("error = %q, want JWT secret length validation", err)
+		}
+	})
+
+	t.Run("rejects non numeric JWT access TTL", func(t *testing.T) {
+		clearLoadConfigEnv(t)
+		envFile := writeEnvironmentFile(
+			t,
+			"APP_ENV=dev\nJWT_ACCESS_TTL_SECONDS=abc\n",
+		)
+
+		_, err := LoadConfig(Options{Environment: EnvDevelopment, EnvFile: envFile})
+		if err == nil {
+			t.Fatal("LoadConfig() expected error, got nil")
+		}
+		if !strings.Contains(err.Error(), "JWT_ACCESS_TTL_SECONDS must be an integer") {
+			t.Errorf("error = %q, want JWT access TTL integer validation", err)
+		}
+	})
+
+	t.Run("rejects zero or negative JWT access TTL", func(t *testing.T) {
+		tests := []struct {
+			name  string
+			value string
+		}{
+			{name: "zero", value: "0"},
+			{name: "negative", value: "-10"},
+		}
+
+		for _, tt := range tests {
+			tt := tt
+			t.Run(tt.name, func(t *testing.T) {
+				clearLoadConfigEnv(t)
+				envFile := writeEnvironmentFile(
+					t,
+					"APP_ENV=dev\nJWT_ACCESS_TTL_SECONDS="+tt.value+"\n",
+				)
+
+				_, err := LoadConfig(Options{Environment: EnvDevelopment, EnvFile: envFile})
+				if err == nil {
+					t.Fatal("LoadConfig() expected error, got nil")
+				}
+				if !strings.Contains(err.Error(), "JWT access TTL must be greater than zero") {
+					t.Errorf("error = %q, want JWT access TTL validation", err)
+				}
+			})
+		}
+	})
+
+	t.Run("loads JWT secret issuer audience and configured TTL", func(t *testing.T) {
+		clearLoadConfigEnv(t)
+		envFile := writeEnvironmentFile(
+			t,
+			"APP_ENV=dev\nDATABASE_URL=postgres://golist:secret@localhost:5432/golist\nJWT_ACCESS_TTL_SECONDS=1200\nJWT_REFRESH_TTL_SECONDS=7200\n",
+		)
+
+		cfg, err := LoadConfig(Options{Environment: EnvDevelopment, EnvFile: envFile})
+		if err != nil {
+			t.Fatalf("LoadConfig() unexpected error: %v", err)
+		}
+
+		if string(cfg.JWT.Secret) != "0123456789abcdef0123456789abcdef" {
+			t.Errorf("JWT.Secret decoded value = %q, want expected secret", string(cfg.JWT.Secret))
+		}
+		if cfg.JWT.Issuer != testJWTIssuer {
+			t.Errorf("JWT.Issuer = %q, want %q", cfg.JWT.Issuer, testJWTIssuer)
+		}
+		if cfg.JWT.Audience != testJWTAudience {
+			t.Errorf("JWT.Audience = %q, want %q", cfg.JWT.Audience, testJWTAudience)
+		}
+		if got, want := strings.Join(cfg.JWT.ClientIDs, ","), testJWTClientIDs; got != want {
+			t.Errorf("JWT.ClientIDs = %q, want %q", got, want)
+		}
+		if cfg.JWT.AccessTTL != 1200*time.Second {
+			t.Errorf("JWT.AccessTTL = %v, want %v", cfg.JWT.AccessTTL, 1200*time.Second)
+		}
+		if cfg.JWT.RefreshTTL != 7200*time.Second {
+			t.Errorf("JWT.RefreshTTL = %v, want %v", cfg.JWT.RefreshTTL, 7200*time.Second)
+		}
+	})
+
+	t.Run("loads and normalizes JWT client IDs", func(t *testing.T) {
+		clearLoadConfigEnv(t)
+		envFile := writeEnvironmentFile(
+			t,
+			"APP_ENV=dev\nDATABASE_URL=postgres://golist:secret@localhost:5432/golist\nJWT_CLIENT_IDS= golist-mobile , golist-swagger \n",
+		)
+
+		cfg, err := LoadConfig(Options{Environment: EnvDevelopment, EnvFile: envFile})
+		if err != nil {
+			t.Fatalf("LoadConfig() unexpected error: %v", err)
+		}
+
+		want := []string{"golist-mobile", "golist-swagger"}
+		if len(cfg.JWT.ClientIDs) != len(want) {
+			t.Fatalf("JWT.ClientIDs = %v, want %v", cfg.JWT.ClientIDs, want)
+		}
+		for i := range want {
+			if cfg.JWT.ClientIDs[i] != want[i] {
+				t.Fatalf("JWT.ClientIDs[%d] = %q, want %q", i, cfg.JWT.ClientIDs[i], want[i])
+			}
+		}
+	})
+
+	t.Run("rejects empty JWT client IDs", func(t *testing.T) {
+		clearLoadConfigEnv(t)
+		envFile := writeEnvironmentFile(
+			t,
+			"APP_ENV=dev\nDATABASE_URL=postgres://golist:secret@localhost:5432/golist\nJWT_CLIENT_IDS=\n",
+		)
+
+		_, err := LoadConfig(Options{Environment: EnvDevelopment, EnvFile: envFile})
+		if err == nil {
+			t.Fatal("LoadConfig() expected error, got nil")
+		}
+		if !strings.Contains(err.Error(), "JWT client IDs can't contain empty values") {
+			t.Fatalf("LoadConfig() error = %q, want client ID validation", err)
+		}
+	})
+
+	t.Run("defaults JWT access TTL to 900 seconds when variable is missing", func(t *testing.T) {
+		clearLoadConfigEnv(t)
+		envFile := writeEnvironmentFile(t, "APP_ENV=dev\nDATABASE_URL=postgres://golist:secret@localhost:5432/golist\n")
+
+		cfg, err := LoadConfig(Options{Environment: EnvDevelopment, EnvFile: envFile})
+		if err != nil {
+			t.Fatalf("LoadConfig() unexpected error: %v", err)
+		}
+
+		if cfg.JWT.AccessTTL != 900*time.Second {
+			t.Errorf("JWT.AccessTTL = %v, want %v", cfg.JWT.AccessTTL, 900*time.Second)
+		}
+	})
+
+	t.Run("defaults JWT refresh TTL to 172800 seconds when variable is missing", func(t *testing.T) {
+		clearLoadConfigEnv(t)
+		envFile := writeEnvironmentFile(t, "APP_ENV=dev\nDATABASE_URL=postgres://golist:secret@localhost:5432/golist\n")
+
+		cfg, err := LoadConfig(Options{Environment: EnvDevelopment, EnvFile: envFile})
+		if err != nil {
+			t.Fatalf("LoadConfig() unexpected error: %v", err)
+		}
+
+		if cfg.JWT.RefreshTTL != 172800*time.Second {
+			t.Errorf("JWT.RefreshTTL = %v, want %v", cfg.JWT.RefreshTTL, 172800*time.Second)
+		}
+	})
+
+	t.Run("rejects non numeric JWT refresh TTL", func(t *testing.T) {
+		clearLoadConfigEnv(t)
+		envFile := writeEnvironmentFile(
+			t,
+			"APP_ENV=dev\nDATABASE_URL=postgres://golist:secret@localhost:5432/golist\nJWT_REFRESH_TTL_SECONDS=abc\n",
+		)
+
+		_, err := LoadConfig(Options{Environment: EnvDevelopment, EnvFile: envFile})
+		if err == nil {
+			t.Fatal("LoadConfig() expected error, got nil")
+		}
+		if !strings.Contains(err.Error(), "JWT_REFRESH_TTL_SECONDS must be an integer") {
+			t.Errorf("error = %q, want JWT refresh TTL integer validation", err)
+		}
+	})
+
+	t.Run("rejects zero or negative JWT refresh TTL", func(t *testing.T) {
+		tests := []struct {
+			name  string
+			value string
+		}{
+			{name: "zero", value: "0"},
+			{name: "negative", value: "-10"},
+		}
+
+		for _, tt := range tests {
+			tt := tt
+			t.Run(tt.name, func(t *testing.T) {
+				clearLoadConfigEnv(t)
+				envFile := writeEnvironmentFile(
+					t,
+					"APP_ENV=dev\nDATABASE_URL=postgres://golist:secret@localhost:5432/golist\nJWT_REFRESH_TTL_SECONDS="+tt.value+"\n",
+				)
+
+				_, err := LoadConfig(Options{Environment: EnvDevelopment, EnvFile: envFile})
+				if err == nil {
+					t.Fatal("LoadConfig() expected error, got nil")
+				}
+				if !strings.Contains(err.Error(), "JWT refresh TTL must be greater than zero") {
+					t.Errorf("error = %q, want JWT refresh TTL validation", err)
+				}
+			})
+		}
+	})
+
 	t.Run("rejects DB_MAX_IDLE_CONNS greater than DB_MAX_OPEN_CONNS", func(t *testing.T) {
 		clearLoadConfigEnv(t)
 		envFile := writeEnvironmentFile(
@@ -352,6 +583,10 @@ func TestLoadConfig(t *testing.T) {
 		defer os.Chdir(original)
 
 		envContent := "APP_ENV=prod\nPORT=9090\nREAD_TIMEOUT_SECONDS=10\nALLOWED_ORIGIN=https://example.com\nDEBUG=false\nDATABASE_URL=postgres://golist:secret@localhost:5432/golist\n"
+		envContent += "JWT_SECRET_BASE64=" + testJWTSecretBase64 + "\n"
+		envContent += "JWT_ISSUER=" + testJWTIssuer + "\n"
+		envContent += "JWT_AUDIENCE=" + testJWTAudience + "\n"
+		envContent += "JWT_CLIENT_IDS=" + testJWTClientIDs + "\n"
 		if err := os.WriteFile(".env.prod", []byte(envContent), 0600); err != nil {
 			t.Fatalf("failed to write .env.prod: %v", err)
 		}
@@ -401,6 +636,10 @@ func TestLoadConfig(t *testing.T) {
 
 		// Only the required keys
 		envContent := "PORT=8080\nAPP_ENV=dev\nDATABASE_URL=postgres://golist:secret@localhost:5432/golist\n"
+		envContent += "JWT_SECRET_BASE64=" + testJWTSecretBase64 + "\n"
+		envContent += "JWT_ISSUER=" + testJWTIssuer + "\n"
+		envContent += "JWT_AUDIENCE=" + testJWTAudience + "\n"
+		envContent += "JWT_CLIENT_IDS=" + testJWTClientIDs + "\n"
 		if err := os.WriteFile(".env.dev", []byte(envContent), 0600); err != nil {
 			t.Fatalf("failed to write .env.dev: %v", err)
 		}
@@ -469,6 +708,10 @@ func TestLoadConfig(t *testing.T) {
 		t.Setenv("APP_ENV", "prod")
 		t.Setenv("ALLOWED_ORIGIN", "https://example.com")
 		t.Setenv("DATABASE_URL", "postgres://golist:secret@localhost:5432/golist")
+		t.Setenv("JWT_SECRET_BASE64", testJWTSecretBase64)
+		t.Setenv("JWT_ISSUER", testJWTIssuer)
+		t.Setenv("JWT_AUDIENCE", testJWTAudience)
+		t.Setenv("JWT_CLIENT_IDS", testJWTClientIDs)
 		envFile := filepath.Join(t.TempDir(), ".env.prod")
 		if err := os.WriteFile(envFile, []byte("APP_ENV=prod\n"), 0600); err != nil {
 			t.Fatalf("failed to write environment file: %v", err)
@@ -505,6 +748,19 @@ func TestLoadConfig(t *testing.T) {
 
 func writeEnvironmentFile(t *testing.T, content string) string {
 	t.Helper()
+
+	if !strings.Contains(content, "JWT_SECRET_BASE64=") {
+		content += "JWT_SECRET_BASE64=" + testJWTSecretBase64 + "\n"
+	}
+	if !strings.Contains(content, "JWT_ISSUER=") {
+		content += "JWT_ISSUER=" + testJWTIssuer + "\n"
+	}
+	if !strings.Contains(content, "JWT_AUDIENCE=") {
+		content += "JWT_AUDIENCE=" + testJWTAudience + "\n"
+	}
+	if !strings.Contains(content, "JWT_CLIENT_IDS=") {
+		content += "JWT_CLIENT_IDS=" + testJWTClientIDs + "\n"
+	}
 
 	path := filepath.Join(t.TempDir(), ".env")
 	if err := os.WriteFile(path, []byte(content), 0600); err != nil {

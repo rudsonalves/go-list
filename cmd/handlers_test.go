@@ -28,7 +28,6 @@ func TestPlaceholderHandlersWriteResponses(t *testing.T) {
 		body string
 		call func(http.ResponseWriter, *http.Request) error
 	}{
-		{name: "create user", body: "create user", call: createUser},
 		{name: "list users", body: "list users", call: listUsers},
 		{name: "get user", body: "get user", call: getUser},
 		{name: "update user", body: "update user", call: updateUser},
@@ -65,7 +64,6 @@ func TestPlaceholderHandlersHandleWriteFailures(t *testing.T) {
 		name string
 		call func(http.ResponseWriter, *http.Request) error
 	}{
-		{name: "create user", call: createUser},
 		{name: "list users", call: listUsers},
 		{name: "get user", call: getUser},
 		{name: "update user", call: updateUser},

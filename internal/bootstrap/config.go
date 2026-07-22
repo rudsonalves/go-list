@@ -4,8 +4,50 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 )
+
+type JWTConfig struct {
+	Secret     []byte
+	Issuer     string
+	Audience   string
+	ClientIDs  []string
+	AccessTTL  time.Duration
+	RefreshTTL time.Duration
+}
+
+func (c JWTConfig) validate() error {
+	if len(c.Secret) < 32 {
+		return errors.New("JWT secret must be at least 32 bytes long")
+	}
+	if c.Issuer == "" {
+		return errors.New("JWT issuer is required")
+	}
+	if c.Audience == "" {
+		return errors.New("JWT audience is required")
+	}
+	if c.AccessTTL <= 0 {
+		return errors.New("JWT access TTL must be greater than zero")
+	}
+	if len(c.ClientIDs) == 0 {
+		return errors.New("JWT client IDs must be specified")
+	}
+
+	seen := make(map[string]struct{}, len(c.ClientIDs))
+	for _, clientID := range c.ClientIDs {
+		normalized := strings.TrimSpace(clientID)
+		if normalized == "" {
+			return errors.New("JWT client IDs can't contain empty values")
+		}
+		if _, exists := seen[normalized]; exists {
+			return fmt.Errorf("duplicate JWT client ID: %q", normalized)
+		}
+		seen[normalized] = struct{}{}
+	}
+
+	return nil
+}
 
 type DBConfig struct {
 	URL             string
@@ -22,6 +64,7 @@ type Config struct {
 	ReadTimeout   time.Duration
 	Debug         bool
 	Database      DBConfig
+	JWT           JWTConfig
 }
 
 func (c Config) Addr() string {
@@ -58,6 +101,16 @@ func (c Config) validate() error {
 			"allowed origin %q is invalid for environment %q",
 			c.AllowedOrigin,
 			c.Environment,
+		)
+	}
+
+	if err := c.JWT.validate(); err != nil {
+		return fmt.Errorf("JWT config validation: %w", err)
+	}
+
+	if c.JWT.RefreshTTL <= 0 {
+		return errors.New(
+			"JWT refresh TTL must be greater than zero",
 		)
 	}
 

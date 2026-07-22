@@ -17,17 +17,17 @@ import (
 
 const (
 	createUserQuery = `
-		INSERT INTO users (id, name, email)
-		VALUES ($1, $2, $3)
+		INSERT INTO users (id, name, email, password_hash)
+		VALUES ($1, $2, $3, $4)
 		RETURNING created_at, updated_at
 	`
 	findUserByIDQuery = `
-		SELECT id, name, email, created_at, updated_at
+		SELECT id, name, email, COALESCE(password_hash, '') AS password_hash, created_at, updated_at
 		FROM users
 		WHERE id = $1
 	`
 	findUserByEmailQuery = `
-		SELECT id, name, email, created_at, updated_at
+		SELECT id, name, email, COALESCE(password_hash, '') AS password_hash, created_at, updated_at
 		FROM users
 		WHERE email = $1
 	`
@@ -57,11 +57,16 @@ func TestUserStoreCreate(t *testing.T) {
 		updatedAt := createdAt.Add(time.Minute)
 
 		mock.ExpectQuery(regexp.QuoteMeta(createUserQuery)).
-			WithArgs(sqlmock.AnyArg(), "Ada Lovelace", "ada@example.com").
+			WithArgs(sqlmock.AnyArg(), "Ada Lovelace", "ada@example.com", "hashedpassword").
 			WillReturnRows(sqlmock.NewRows([]string{"created_at", "updated_at"}).
 				AddRow(createdAt, updatedAt))
 
-		user, err := store.Create(context.Background(), "Ada Lovelace", "ada@example.com")
+		input := domain.CreateUseDTO{
+			Name:         "Ada Lovelace",
+			Email:        "ada@example.com",
+			PasswordHash: "hashedpassword",
+		}
+		user, err := store.Create(context.Background(), input)
 		if err != nil {
 			t.Fatalf("Create() error = %v", err)
 		}
@@ -70,6 +75,9 @@ func TestUserStoreCreate(t *testing.T) {
 		}
 		if user.Name != "Ada Lovelace" || user.Email != "ada@example.com" {
 			t.Fatalf("Create() user = %#v", user)
+		}
+		if user.PasswordHash != "hashedpassword" {
+			t.Fatalf("Create() password hash = %q", user.PasswordHash)
 		}
 		if !user.CreatedAt.Equal(createdAt) || !user.UpdatedAt.Equal(updatedAt) {
 			t.Fatalf("Create() timestamps = %v, %v", user.CreatedAt, user.UpdatedAt)
@@ -81,10 +89,15 @@ func TestUserStoreCreate(t *testing.T) {
 		dbErr := errors.New("database unavailable")
 
 		mock.ExpectQuery(regexp.QuoteMeta(createUserQuery)).
-			WithArgs(sqlmock.AnyArg(), "Ada Lovelace", "ada@example.com").
+			WithArgs(sqlmock.AnyArg(), "Ada Lovelace", "ada@example.com", "hashedpassword").
 			WillReturnError(dbErr)
 
-		_, err := store.Create(context.Background(), "Ada Lovelace", "ada@example.com")
+		input := domain.CreateUseDTO{
+			Name:         "Ada Lovelace",
+			Email:        "ada@example.com",
+			PasswordHash: "hashedpassword",
+		}
+		_, err := store.Create(context.Background(), input)
 		assertError(t, err, dbErr, "insert user")
 	})
 }
@@ -97,7 +110,7 @@ func TestUserStoreFindByID(t *testing.T) {
 		store, mock := newMockUserStore(t)
 		mock.ExpectQuery(regexp.QuoteMeta(findUserByIDQuery)).
 			WithArgs(id).
-			WillReturnRows(userRows().AddRow(id, "Ada Lovelace", "ada@example.com", createdAt, createdAt))
+			WillReturnRows(userRowsWithPassword().AddRow(id, "Ada Lovelace", "ada@example.com", "hashedpassword", createdAt, createdAt))
 
 		user, err := store.FindByID(context.Background(), id)
 		if err != nil {
@@ -105,6 +118,9 @@ func TestUserStoreFindByID(t *testing.T) {
 		}
 		if user.ID != id || user.Name != "Ada Lovelace" || user.Email != "ada@example.com" {
 			t.Fatalf("FindByID() user = %#v", user)
+		}
+		if user.PasswordHash != "hashedpassword" {
+			t.Fatalf("FindByID() password hash = %q", user.PasswordHash)
 		}
 	})
 
@@ -135,7 +151,7 @@ func TestUserStoreFindByEmail(t *testing.T) {
 		store, mock := newMockUserStore(t)
 		mock.ExpectQuery(regexp.QuoteMeta(findUserByEmailQuery)).
 			WithArgs(email).
-			WillReturnRows(userRows().AddRow(id, "Ada Lovelace", email, createdAt, createdAt))
+			WillReturnRows(userRowsWithPassword().AddRow(id, "Ada Lovelace", email, "hashedpassword", createdAt, createdAt))
 
 		user, err := store.FindByEmail(context.Background(), email)
 		if err != nil {
@@ -143,6 +159,9 @@ func TestUserStoreFindByEmail(t *testing.T) {
 		}
 		if user.ID != id || user.Name != "Ada Lovelace" || user.Email != email {
 			t.Fatalf("FindByEmail() user = %#v", user)
+		}
+		if user.PasswordHash != "hashedpassword" {
+			t.Fatalf("FindByEmail() password hash = %q", user.PasswordHash)
 		}
 	})
 
@@ -353,6 +372,10 @@ func newMockUserStore(t *testing.T) (*SQLUserRepository, sqlmock.Sqlmock) {
 
 func userRows() *sqlmock.Rows {
 	return sqlmock.NewRows([]string{"id", "name", "email", "created_at", "updated_at"})
+}
+
+func userRowsWithPassword() *sqlmock.Rows {
+	return sqlmock.NewRows([]string{"id", "name", "email", "password_hash", "created_at", "updated_at"})
 }
 
 func assertError(t *testing.T, err error, cause error, message string) {

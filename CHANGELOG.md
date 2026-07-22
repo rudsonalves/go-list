@@ -1,5 +1,1356 @@
 # Changelog
 
+## 2026/07/22 - vol-02/cap11k
+
+This change integrates the shopping list and item application layers into the HTTP server, replacing placeholder route handlers with transport handlers backed by concrete services and SQL repositories.
+
+The update also introduces token-based authentication as an application-handler middleware. Protected routes now validate bearer tokens, store the authenticated user identity in the request context, and provide that identity to list and item handlers.
+
+1. **cmd/main.go**
+
+   * Added the list and item application, domain, infrastructure, and transport dependencies to the application bootstrap.
+   * Instantiated the SQL repositories for shopping lists, memberships, and items using the configured database connection.
+   * Created the list authorization service from the membership repository.
+   * Initialized the list and item application services with their repositories and authorization dependency.
+   * Created the list and item HTTP handlers.
+   * Instantiated the authentication middleware using the existing token service.
+   * Injected authentication and the new resource handlers into the HTTP server middleware configuration.
+
+2. **cmd/server.go**
+
+   * Extended `newMiddleware` to receive the authentication middleware and the list and item transport handlers.
+   * Removed the previous route-group-level protection based on the shared mock authentication middleware.
+   * Consolidated public and protected route registration through a single `routeGroup`.
+   * Delegated authentication enforcement to the application-handler middleware registered for each protected endpoint.
+   * Preserved the common HTTP middleware chain for request IDs, logging, panic recovery, and CORS.
+
+3. **cmd/register_routes.go**
+
+   * Added `registerProtected` to compose `AppHandler` functions with application-level middleware before adapting them to `http.Handler`.
+   * Updated authenticated route registration to receive the authentication, list, and item handlers explicitly.
+   * Replaced placeholder list routes with transport handler methods for:
+
+     * listing shopping lists;
+     * creating a shopping list;
+     * retrieving a shopping list by ID.
+   * Replaced placeholder item routes with transport handler methods for:
+
+     * creating an item within a shopping list;
+     * updating an item by ID.
+   * Applied `Authentication.RequireUser` individually to every protected list and item route.
+   * Removed the previous placeholder user, list, item, and commented debug route registrations from the authenticated route group.
+
+4. **cmd/main_test.go**
+
+   * Updated middleware construction tests for the expanded dependency list.
+   * Expanded protected-route coverage to verify authentication enforcement for list and item endpoints.
+   * Added checks that unauthenticated requests receive `401 Unauthorized` and the `WWW-Authenticate: Bearer` header.
+   * Added a regression test confirming that `GET /users` is not automatically protected by the authentication middleware.
+   * Verified that an unregistered public method returns `405 Method Not Allowed` without an authentication challenge.
+
+5. **cmd/register_routes_test.go**
+
+   * Updated public authentication route tests to support the new middleware constructor dependencies.
+   * Preserved coverage for login, token refresh, and logout routes while allowing authentication and domain handlers to remain unset in public-route tests.
+
+6. **internal/auth/transport/access_middleware.go**
+
+   * Added the `TokenParser` interface to abstract access-token parsing and authenticated-user resolution.
+   * Added the `Authentication` transport component and its constructor.
+   * Implemented `RequireUser` as application-handler middleware.
+   * Added strict bearer-token extraction from the `Authorization` header.
+   * Rejected missing, malformed, duplicated, or unsupported authorization headers.
+   * Used the token parser to resolve the authenticated user's UUID.
+   * Stored the authenticated identity in the request context before invoking the protected handler.
+   * Returned structured unauthorized application errors and added the `WWW-Authenticate: Bearer` response header when authentication fails.
+
+7. **internal/auth/transport/access_middleware_test.go**
+
+   * Added tests for missing bearer tokens, invalid schemes, empty tokens, repeated authorization headers, rejected tokens, and accepted tokens.
+   * Verified that invalid authorization input does not invoke the token parser or protected handler.
+   * Verified that accepted tokens are forwarded to the parser and the authenticated user is available to the next handler.
+   * Confirmed that authentication failures produce unauthorized `AppError` values and the expected authentication challenge header.
+   * Added coverage for retrieving a required authenticated user from the request context.
+
+8. **internal/auth/transport/identity.go**
+
+   * Added `CurrentUser` to retrieve an authenticated identity from a context.
+   * Added `RequireCurrentUser` for handlers that require authentication to have already been established.
+   * Added an explicit error when a protected handler is invoked without an authenticated user in its context.
+
+9. **internal/lists/transport/http.go**
+
+   * Added the HTTP transport layer for shopping lists.
+   * Defined the `ListService` interface required by the transport handler.
+   * Added request and response DTOs for shopping-list operations.
+   * Added mapping from the shopping-list domain model to its JSON response representation.
+   * Implemented the list creation handler:
+
+     * retrieves the authenticated user;
+     * decodes the JSON request body;
+     * invokes the application service;
+     * returns the created list with `201 Created`.
+   * Implemented the list retrieval handler:
+
+     * validates the list UUID from the route;
+     * invokes the application service with the authenticated user;
+     * returns the requested list with `200 OK`.
+   * Implemented the list index handler:
+
+     * loads all lists accessible to the authenticated user;
+     * converts the domain collection to response DTOs;
+     * returns the collection with `200 OK`.
+   * Added bad-request errors for malformed request bodies and invalid list identifiers.
+   * Forwarded application-service errors to the shared HTTP error handling flow.
+
+10. **internal/lists/transport/http_test.go**
+
+    * Added transport-level tests for creating, retrieving, and listing shopping lists.
+    * Verified authenticated-user propagation from bearer-token middleware to the list service.
+    * Verified request decoding, service arguments, HTTP status codes, and JSON response envelopes.
+    * Added coverage for malformed JSON and invalid list UUIDs.
+    * Confirmed that invalid input prevents application-service execution.
+    * Verified that service errors are returned unchanged by the handlers.
+
+11. **internal/items/transport/http.go**
+
+    * Added the HTTP transport layer for shopping-list items.
+    * Defined the `ItemService` interface required by the transport handler.
+    * Added request DTOs for item creation and updates.
+    * Added the item response DTO with identifiers, description, quantity, status, and timestamps.
+    * Added mapping from the shopping-item domain model to its JSON response representation.
+    * Implemented the item creation handler:
+
+      * retrieves the authenticated user;
+      * validates the parent list UUID;
+      * decodes the request body;
+      * invokes the item application service;
+      * returns the created item with `201 Created`.
+    * Implemented the item update handler:
+
+      * retrieves the authenticated user;
+      * validates the item UUID;
+      * decodes description, quantity, and status;
+      * builds an `UpdateItemInput`;
+      * invokes the application service;
+      * returns the updated item with `200 OK`.
+    * Added bad-request errors for malformed JSON and invalid route identifiers.
+    * Forwarded domain and application-service errors to the shared HTTP handling layer.
+
+12. **internal/items/transport/http_test.go**
+
+    * Added transport-level tests for item creation and updates.
+    * Verified authenticated-user, list ID, item ID, description, quantity, status, and update-input propagation.
+    * Verified successful response status codes and JSON data envelopes.
+    * Added coverage for invalid list IDs, invalid item IDs, and malformed request bodies.
+    * Confirmed that invalid input prevents application-service execution.
+    * Verified that item-service errors are propagated unchanged.
+
+13. **internal/shared/http/handler/middleware.go**
+
+    * Added the `AppMiddleware` type for middleware operating on error-returning `AppHandler` functions.
+    * Added `ChainApp` to compose application middleware in declaration order.
+    * Enabled route-specific middleware composition before conversion to the standard HTTP handler interface.
+
+14. **internal/shared/middleware/auth.go**
+
+    * Removed the previous mock authentication middleware.
+    * Removed hard-coded bearer-token validation and mock user lookup.
+    * Removed the shared request-based authenticated-user representation and context helpers.
+    * Replaced this temporary implementation with token parsing and identity handling in the authentication transport module.
+
+15. **internal/shared/middleware/auth_test.go**
+
+    * Removed tests associated with the deleted mock authentication implementation.
+    * Superseded hard-coded token and mock-user tests with transport-level authentication tests based on the `TokenParser` abstraction.
+
+16. **cmd/users.go**
+
+    * Removed the obsolete commented-out placeholder implementation for user creation.
+    * Retained the existing placeholder user listing and remaining user handlers.
+
+17. **go.mod**
+
+    * Promoted `github.com/golang-jwt/jwt/v5` from an indirect dependency to a direct dependency, reflecting its direct use by the authentication implementation.
+
+### Conclusion
+
+The server now exposes authenticated shopping-list and item operations through concrete transport handlers connected to application services, authorization rules, and SQL repositories.
+
+Authentication has been moved from a hard-coded shared middleware into a token-driven transport component that integrates with the application-handler error model and propagates UUID-based user identities through request contexts.
+
+The accompanying tests validate route protection, bearer-token handling, identity propagation, request validation, service interaction, and JSON responses across the new HTTP transport flow.
+
+
+## 2026/07/22 - vol-02/cap11j
+
+This update introduces the application layer for shopping lists and items, establishing authorization checks between users, list memberships, and permitted operations.
+
+The change separates business orchestration from repository implementations, adds list-scoped authorization, expands repository capabilities, and standardizes forbidden and not-found application errors. The test suite was extended across domain, application, infrastructure, and integration layers.
+
+1. **internal/lists/domain/authorizer.go**
+
+   * Added the `Authorizer` domain service to validate whether a user has a membership with sufficient permission for an operation.
+   * Used the existing membership repository and permission matrix to perform authorization.
+   * Converted missing memberships and insufficient roles into `ErrPermissionDenied`.
+   * Preserved unexpected membership repository errors.
+
+2. **internal/lists/domain/authorizer_test.go**
+
+   * Added unit tests for authorized operations, insufficient roles, unknown roles, and missing memberships.
+   * Verified that authorization queries use the requested list and user identifiers.
+   * Confirmed that unexpected repository errors are propagated unchanged.
+
+3. **internal/lists/domain/errors.go**
+
+   * Added `ErrPermissionDenied` to represent authorization failures within the lists domain.
+
+4. **internal/lists/application/authorization.go**
+
+   * Added the shared `CheckAuthorization` application helper.
+   * Delegated permission validation to the lists domain authorizer.
+   * Translated domain permission denials into forbidden `AppError` values with a user-facing message.
+   * Preserved unexpected authorization errors without additional translation.
+
+5. **internal/lists/application/service.go**
+
+   * Added `ListService` to coordinate list-related application operations.
+   * Added list creation through the list repository.
+   * Added retrieval of a specific list with membership authorization and `PermissionListRead`.
+   * Translated missing lists into not-found application errors.
+   * Added listing of all shopping lists associated with a user membership.
+
+6. **internal/lists/application/service_test.go**
+
+   * Added tests for the authorization helper and list application service.
+   * Covered successful list creation, retrieval, and membership-based listing.
+   * Verified that repository errors remain available through error wrapping.
+   * Confirmed that denied requests do not query list data after authorization fails.
+   * Covered translation of missing lists and permission denials into application errors.
+
+7. **internal/lists/domain/repository.go**
+
+   * Extended `ListRepository` with `ListByMember`.
+   * Added support for retrieving all shopping lists in which a user has a membership.
+
+8. **internal/lists/infrastructure/list_repository.go**
+
+   * Implemented `ListByMember` in `SQLListRepository`.
+   * Added a membership join between `shopping_lists` and `memberships`.
+   * Ordered returned lists by creation date and identifier.
+   * Added contextual error wrapping for query execution, row scanning, and row iteration failures.
+
+9. **internal/lists/infrastructure/list_repository_test.go**
+
+   * Added SQL repository tests for membership-based list retrieval.
+   * Covered multiple results, empty results, query failures, scanning failures, and iteration failures.
+   * Verified list fields and SQL mock expectations.
+
+10. **internal/lists/infrastructure/membership_repository.go**
+
+    * Adjusted SQL query formatting for membership lookup without changing its behavior.
+
+11. **internal/items/application/service.go**
+
+    * Added `ItemService` to coordinate item creation and updates.
+    * Added authorization checks before creating items using `PermissionItemCreate`.
+    * Added authorization checks before updating items using `PermissionItemUpdate`.
+    * Ensured update authorization is evaluated against the list that owns the persisted item.
+    * Added an `UpdateItemInput` structure containing description, quantity, and status.
+    * Translated missing items into not-found application errors.
+    * Prevented repository mutation calls when authorization fails.
+
+12. **internal/items/application/service_test.go**
+
+    * Added unit tests for item service construction, creation, and updates.
+    * Covered editor authorization and viewer denial for item operations.
+    * Verified that repository arguments are forwarded correctly.
+    * Confirmed that denied operations do not invoke repository mutations.
+    * Covered missing items, items belonging to another list, authorization repository failures, and persistence failures.
+    * Added repository and membership stubs for isolated application-layer tests.
+
+13. **internal/items/domain/repository.go**
+
+    * Updated the `Create` contract to receive the item description and quantity directly.
+    * Removed the unused user identifier from item creation.
+    * Added `FindByID` to the item repository contract.
+
+14. **internal/items/infrastructure/sql_repository.go**
+
+    * Updated item creation to persist the supplied description and quantity.
+    * Added `FindByID` to load an item together with its owning list and current state.
+    * Translated missing database rows into `ErrItemNotFound`.
+    * Added contextual wrapping for unexpected item lookup errors.
+    * Retained the shared item error translation helper for existing repository operations.
+
+15. **internal/items/infrastructure/sql_repository_test.go**
+
+    * Added tests for item lookup by identifier.
+    * Verified that retrieved items include their associated list identifier.
+    * Covered missing items and unexpected query failures.
+    * Updated item creation tests to use the new description and quantity repository contract.
+
+16. **internal/integration/sql_repositories_test.go**
+
+    * Updated the integrated item creation flow to use the revised repository signature.
+    * Added an integration test proving that authorization is scoped independently to each shopping list.
+    * Verified that a list owner can access their own list but cannot access a list owned by another user.
+
+17. **internal/shared/errors/error.go**
+
+    * Added the `NewForbidden` constructor for creating standardized forbidden application errors.
+    * Associated forbidden errors with `ErrCodeForbidden`, a user-facing message, and the original cause.
+
+18. **internal/shared/errors/error_test.go**
+
+    * Added coverage for the forbidden application error constructor.
+    * Verified the expected error code, message, and wrapped cause.
+
+### Conclusion
+
+This change establishes the application-service layer for lists and items and introduces list-scoped authorization based on memberships, roles, and permissions.
+
+Repository contracts and SQL implementations now provide the data required to authorize item updates and retrieve lists by membership. Authorization, not-found handling, and forbidden responses are consistently represented through domain and application errors.
+
+The expanded unit and integration tests verify successful operations, denied access, repository failures, and isolation between different shopping lists.
+
+
+## 2026/07/22 - vol-02/cap11i
+
+This change reorganizes the list infrastructure repositories by separating list and membership persistence into dedicated files.
+
+The refactor preserves the existing repository behavior while improving the organization and responsibility boundaries of the infrastructure package. The corresponding tests were also separated to follow the new repository structure.
+
+1. **internal/lists/infrastructure/list_repository.go**
+
+   * Renamed `sql_repository.go` to `list_repository.go`.
+   * Kept the SQL repository implementation responsible for list persistence.
+   * Removed the membership repository implementation from the list repository file.
+   * Preserved the existing list error translation behavior.
+
+2. **internal/lists/infrastructure/list_repository_test.go**
+
+   * Renamed `sql_repository_test.go` to `list_repository_test.go`.
+   * Kept the tests related to the list repository in the renamed file.
+   * Removed the membership repository test suite from the list repository tests.
+
+3. **internal/lists/infrastructure/membership_repository.go**
+
+   * Added a dedicated file for `SQLMembershipRepository`.
+   * Moved the constructor and `domain.MembershipRepository` interface assertion into the new file.
+   * Moved the `Find` implementation used to retrieve memberships by list and user identifiers.
+   * Preserved the translation of `sql.ErrNoRows` into `domain.ErrMembershipNotFound`.
+   * Preserved contextual wrapping for database and row-scanning errors.
+
+4. **internal/lists/infrastructure/membership_repository_test.go**
+
+   * Added a dedicated test file for `SQLMembershipRepository`.
+   * Moved the successful membership lookup test into the new test suite.
+   * Preserved coverage for memberships that are not found.
+   * Preserved coverage for database access failures and row-scanning errors.
+   * Continued validating all SQL mock expectations.
+
+### Conclusion
+
+The lists infrastructure now separates list and membership repositories into dedicated implementation and test files.
+
+This refactor improves module organization and repository responsibility boundaries without changing the existing persistence behavior or error-handling guarantees.
+
+
+## 2026/07/22 - vol-02/cap11h
+
+A new authorization layer was added to map membership roles to the operations they are allowed to perform. The implementation centralizes permission definitions, making future authorization checks consistent and easy to maintain.
+
+Automated tests were also added to validate every supported role, denied operations, and invalid input scenarios.
+
+### 1. Permission model
+
+A new `Permission` type was introduced to represent every action that can be performed within a shopping list.
+
+The implementation defines permissions for both list management and item management, including reading, creating, updating, and deleting resources.
+
+### 2. Role-to-permission mapping
+
+A centralized permission table was implemented through `permissionsByRole`.
+
+Each membership role now exposes a clear set of allowed operations:
+
+- **Viewer**
+  - Read lists
+  - Read items
+
+- **Editor**
+  - Read lists
+  - Read items
+  - Create items
+  - Update items
+  - Delete items
+
+- **Owner**
+  - Full access to lists
+  - Full access to items
+
+This mapping makes authorization rules explicit and avoids scattered permission checks throughout the application.
+
+### 3. Authorization helper
+
+The new `Allow()` function was introduced to verify whether a membership role grants a specific permission.
+
+The implementation uses the standard library `slices.Contains`, providing a simple and expressive authorization mechanism that can be reused by handlers, services, and future middleware.
+
+### 4. Unit tests
+
+Comprehensive unit tests were added for the permission system.
+
+The test suite validates:
+
+- allowed permissions for each role;
+- denied operations;
+- unknown membership roles;
+- unknown permissions.
+
+These tests ensure the authorization matrix behaves correctly and protect against future regressions.
+
+### Conclusion
+
+This chapter establishes the authorization foundation of the GoList domain model by introducing a centralized permission system based on membership roles. The implementation improves maintainability, simplifies future access control logic, and provides a solid base for protecting application resources as new features are introduced.
+
+
+## 2026/07/22 - vol-02/cap11g
+
+This change set introduces persistent refresh-token authentication to the GoList API, extending the existing JWT login flow with token renewal and logout capabilities.
+
+The implementation adds the refresh-token domain model, application service, PostgreSQL repository, database migration, HTTP endpoints, runtime configuration, and dependency injection. It also expands unit and integration coverage for authentication, sessions, repositories, routing, configuration, and shared HTTP responses.
+
+The API and Swagger documentation were updated to describe the complete authentication lifecycle, while a dedicated test environment and Makefile target were added for PostgreSQL integration tests.
+
+### Authentication flow
+
+1. **`internal/auth/domain`**
+
+   * Added the `RefreshToken` entity with user, client, creation, expiration, and optional revocation data.
+   * Added `CreateRefreshTokenDTO` for persistence operations.
+   * Added the `RefreshTokenRepository` interface with create, active-token lookup, and revocation operations.
+   * Added `ErrInvalidRefreshToken` to represent unknown, expired, or revoked refresh credentials.
+   * Changed `Session.RevokedAt` from `time.Time` to `*time.Time` so active sessions can represent a database `NULL` value.
+   * Added tests covering initialization and messages of the authentication domain errors.
+
+2. **`internal/auth/application/refresh_token.go`**
+
+   * Added `RefreshTokenService` to manage refresh-token issuance, authentication, and revocation.
+   * Added cryptographically secure generation of 32-byte opaque refresh tokens encoded with Base64 URL encoding.
+   * Added SHA-256 hashing so only token hashes are persisted.
+   * Added configurable token lifetime and UTC expiration calculation.
+   * Added `RefreshTokenResult` and `RefreshIdentity` application models.
+   * Added validation for empty refresh tokens and propagation of repository failures.
+   * Kept revocation idempotent when an empty token is supplied.
+
+3. **`internal/auth/application/service.go`**
+
+   * Extended `AuthService` with the `RefreshTokens` dependency.
+   * Updated login to issue both an access token and a refresh token.
+   * Expanded `LoginResult` with the refresh-token value.
+   * Added `Refresh` to authenticate a refresh token and issue a new access token for the stored user and client.
+   * Translated invalid refresh credentials into an unauthorized application error.
+   * Added `Logout` to revoke the supplied refresh token.
+   * Added contextual error wrapping for refresh-token issuance, authentication, access-token renewal, and revocation failures.
+
+4. **`internal/auth/application` tests**
+
+   * Added comprehensive tests for refresh-token generation, hashing, persistence, expiration, authentication, and revocation.
+   * Expanded `AuthService` tests to verify refresh-token issuance during login.
+   * Added tests for successful and failed access-token renewal.
+   * Added tests for logout and refresh-token revocation failures.
+   * Added tests for the existing session service, including login, validation, revocation, token generation, and hashing behavior.
+   * Added stubs that record token, user, client, and repository interactions.
+
+### Persistence and database schema
+
+5. **`internal/auth/infrastructure/refresh_token_repository.go`**
+
+   * Added `SQLRefreshTokenRepository` implementing the refresh-token repository contract.
+   * Added insertion of token hashes with user, client, and expiration data.
+   * Added lookup restricted to non-revoked and non-expired tokens.
+   * Translated missing rows into `ErrInvalidRefreshToken`.
+   * Added idempotent revocation through an update restricted to active tokens.
+   * Added contextual wrapping for database insert, query, and update failures.
+
+6. **`migrations/000006_create_refresh_tokens.*.sql`**
+
+   * Added the `refresh_tokens` table.
+   * Used the token hash as the primary key instead of storing the original credential.
+   * Added the user foreign key with cascade deletion.
+   * Added client, creation, expiration, and nullable revocation fields.
+   * Added a constraint requiring expiration after creation.
+   * Added indexes for user and expiration lookups.
+   * Added the corresponding rollback migration.
+
+7. **`internal/auth/infrastructure` tests**
+
+   * Added SQL mock coverage for refresh-token creation, active-token retrieval, invalid-token translation, revocation, idempotency, and database failures.
+   * Added SQL mock coverage for the existing session repository.
+   * Verified support for nullable session revocation timestamps.
+
+8. **`internal/integration/sql_repositories_test.go`**
+
+   * Added an end-to-end PostgreSQL test for the refresh-token repository.
+   * Verified creation and retrieval of active tokens.
+   * Verified rejection of expired and revoked tokens.
+   * Verified idempotent revocation.
+   * Added coverage confirming that deleting a user cascades to their refresh-token records.
+
+### HTTP transport and routing
+
+9. **`internal/auth/transport/http.go`**
+
+   * Expanded the login response with `refresh_token`.
+   * Added shared request data for refresh and logout operations.
+   * Added the refresh handler returning a new Bearer access token and remaining lifetime.
+   * Added protection against negative `expires_in` values.
+   * Added the logout handler returning `204 No Content` after revocation.
+   * Added bad-request handling for malformed refresh and logout request bodies.
+
+10. **`cmd/register_routes.go`**
+
+* Registered `POST /auth/refresh` as a public authentication endpoint.
+* Registered `POST /auth/logout` as a public authentication endpoint.
+* Kept both operations outside the access-token authentication middleware because they use the refresh token as the user credential.
+
+11. **`cmd/main.go`**
+
+* Instantiated the SQL refresh-token repository.
+* Created the refresh-token service using the configured refresh lifetime.
+* Injected the refresh-token service into `AuthService`.
+
+12. **`cmd/register_routes_test.go`**
+
+* Updated login route tests to expect access and refresh tokens.
+* Added route-level coverage for the public refresh endpoint.
+* Verified that refresh preserves the user and client associated with the stored credential.
+* Added route-level coverage for logout and its `204 No Content` response.
+* Added refresh-token stubs for issuance, authentication, and revocation interactions.
+
+13. **`internal/auth/transport/http_test.go`**
+
+* Updated login handler tests to validate the refresh token in the response envelope.
+* Added refresh-handler tests for malformed JSON, successful renewal, invalid credentials, internal failures, and expired access-token results.
+* Added logout-handler tests for successful revocation, malformed JSON, and repository failures.
+* Updated real-service and helper setups to inject the new refresh-token dependency.
+* Extended token issuer stubs to record both user and client identifiers.
+
+### Configuration and environment
+
+14. **`.env.dev.example`, `.env.stag.example`, and `.env.prod.example`**
+
+* Added `JWT_REFRESH_TTL_SECONDS`.
+* Configured the example refresh-token lifetime as 172800 seconds, equivalent to 48 hours.
+
+15. **`.env.test.example`**
+
+* Added a complete example environment dedicated to integration tests.
+* Configured an isolated PostgreSQL database on port 5435.
+* Added `GOLIST_TEST_DATABASE_URL` for explicit test-database selection.
+* Included database pool, application, CORS, and JWT configuration.
+* Added a test-specific refresh-token lifetime and client identifier.
+
+16. **`internal/bootstrap`**
+
+* Added `RefreshTTL` to `JWTConfig`.
+* Loaded `JWT_REFRESH_TTL_SECONDS` with a default value of 172800 seconds.
+* Added validation requiring a positive refresh-token lifetime.
+* Expanded configuration tests for explicit values, defaults, invalid numeric values, zero values, and negative values.
+* Updated valid test configurations to include the refresh-token lifetime.
+
+17. **`Makefile`**
+
+* Added `TEST_ENV_FILE`, defaulting to `.env.test`.
+* Added the `test-integration` target.
+* Added validation that the test environment file exists before execution.
+* Exported variables from `.env.test` and ran the integration package without test caching.
+* Included the new target in the phony target list.
+
+18. **`README.md`**
+
+* Added instructions for running unit tests.
+* Documented creation of `.env.test` from the example file.
+* Added commands for starting the isolated PostgreSQL service and running integration tests.
+* Documented that `GOLIST_TEST_DATABASE_URL` must point exclusively to a test database.
+* Explained the per-test isolated schema strategy.
+
+### API documentation
+
+19. **`docs/api.md` and `docs/api.en.md`**
+
+* Updated login documentation to require `client_id`.
+* Documented the allowed-client validation error.
+* Updated login examples and responses to include the refresh token.
+* Added documentation for `POST /auth/refresh`.
+* Added documentation for `POST /auth/logout`.
+* Documented invalid, expired, and revoked refresh-token behavior.
+* Clarified that logout is idempotent and returns no response body.
+
+20. **`docs/swagger/openapi.yaml`**
+
+* Added `client_id` to the login request schema and examples.
+* Added `refresh_token` to the login response schema and examples.
+* Added the unauthorized-client login error example.
+* Added OpenAPI operations for refresh and logout.
+* Added `RefreshRequest` and `RefreshResponse` component schemas.
+* Documented the expected success and error responses for both new endpoints.
+
+21. **`docs/pendencias.md`**
+
+* Added a planned client-application authentication mechanism using `client_id` and an application token.
+* Documented the current limitation that `client_id` identifies but does not authenticate the calling application.
+* Described persistence, middleware, transport, rotation, revocation, and client-matching requirements for a future app-token implementation.
+* Documented security limitations for public mobile, browser, and Swagger clients.
+* Added completion criteria for client authentication.
+* Added a separate pending design for refresh-token rotation and reuse detection.
+* Documented token families, single-use renewal, concurrency control, rollback behavior, and family revocation requirements.
+
+### Additional test coverage
+
+22. **`cmd/main_test.go`**
+
+* Added a subprocess test confirming that invalid command-line flags terminate the application with exit code 1.
+* Added direct coverage for the simulated panic handler.
+
+23. **`internal/auth/transport/session_middleware_test.go`**
+
+* Added tests for session-cookie authentication.
+* Covered missing, empty, unknown, valid, and repository-failure session states.
+* Verified authenticated-user propagation through the request context.
+* Added tests for setting secure session cookies and clearing expired cookies.
+
+24. **`internal/shared/http/response/response_test.go`**
+
+* Added coverage for successful data-envelope serialization.
+* Verified status code and JSON content type behavior.
+* Added coverage ensuring marshal failures occur before response headers or body are written.
+* Added coverage for response-writer failures.
+
+### Conclusion
+
+The API now supports a persistent authentication lifecycle with access-token issuance, refresh-based renewal, and idempotent logout. Refresh credentials are generated securely, stored only as hashes, associated with users and clients, and validated against expiration and revocation state.
+
+The change integrates the new flow across the domain, application, infrastructure, transport, routing, configuration, migrations, and documentation layers. Expanded unit and PostgreSQL integration tests provide coverage for the new behavior and related session and HTTP infrastructure.
+
+
+## 2026/07/21 - vol-02/cap11f
+
+This update introduces client identification and allowlisting into the JWT authentication flow. Login requests now declare the client application requesting access, and access tokens are issued only for clients explicitly configured by the API.
+
+The change extends environment configuration, JWT claims, token issuance and validation, HTTP transport, application services, and automated tests. It also adds protections against unknown clients without exposing the configured allowlist in API responses.
+
+1. **Environment example files**
+
+   * Added the `JWT_CLIENT_IDS` variable to the development, staging, and production environment examples.
+   * Configured `golist-mobile` and `golist-swagger` as the example allowed JWT clients.
+   * Added JWT configuration sections to the staging and production examples.
+   * Added descriptive sections for database and connection-pool settings.
+   * Changed the active development CORS origin from `http://localhost:5173` to `http://localhost:8081`, while retaining the previous origin as a commented reference.
+
+2. **`internal/bootstrap/config.go`**
+
+   * Extended `JWTConfig` with the `ClientIDs` allowlist.
+   * Added validation requiring at least one configured JWT client.
+   * Rejected empty client identifiers.
+   * Added duplicate detection after trimming surrounding whitespace.
+   * Added explicit configuration errors for missing, empty, or duplicated client IDs.
+
+3. **`internal/bootstrap/bootstrap.go`**
+
+   * Loaded allowed clients from the comma-separated `JWT_CLIENT_IDS` environment variable.
+   * Normalized configured client identifiers by trimming whitespace.
+   * Passed the resulting client allowlist into the JWT configuration used by the application.
+
+4. **`internal/bootstrap/bootstrap_test.go` and `internal/bootstrap/config_test.go`**
+
+   * Updated configuration fixtures and environment helpers to include `JWT_CLIENT_IDS`.
+   * Verified loading and normalization of comma-separated client identifiers.
+   * Added coverage for missing, empty, and duplicated JWT clients.
+   * Updated production, development, and environment-precedence tests to provide the required client configuration.
+
+5. **`cmd/main.go`**
+
+   * Passed the configured JWT client allowlist to `TokenServiceConfig`.
+   * Integrated client validation into the token service initialized during application startup.
+
+6. **`internal/auth/domain/errors.go`**
+
+   * Added `ErrClientNotAllowed` as the domain error returned when token issuance is requested for a client outside the configured allowlist.
+
+7. **`internal/auth/infrastructure/access_claims.go`**
+
+   * Introduced a dedicated `AccessClaims` type for JWT access tokens.
+   * Added the `client_id` custom claim alongside the standard registered JWT claims.
+   * Added a constructor that consistently initializes issuer, subject, audience, issue time, expiration time, and client identity.
+
+8. **`internal/auth/infrastructure/token_service.go`**
+
+   * Extended `TokenServiceConfig` and `TokenService` to store the allowed client identifiers.
+   * Copied the provided client slice during service initialization to prevent external mutation.
+   * Added client allowlist verification using `slices.Contains`.
+   * Updated token issuance to require a client ID.
+   * Rejected token requests for empty or unknown clients with `ErrClientNotAllowed`.
+   * Included the validated client ID in newly issued access-token claims.
+   * Updated token parsing to reject otherwise valid tokens whose `client_id` is missing or no longer allowed.
+   * Moved access-claim construction into the dedicated claims module.
+
+9. **`internal/auth/infrastructure/access_claims_test.go` and `internal/auth/infrastructure/token_service_test.go`**
+
+   * Added direct tests for access-claim construction and registered claim values.
+   * Verified that issued tokens contain the expected client identifier.
+   * Added tests for unknown and empty clients during token issuance.
+   * Added parsing tests for tokens with missing or unauthorized client identifiers.
+   * Verified defensive copying of configured client IDs.
+   * Updated existing token-service fixtures to include allowed clients.
+
+10. **`internal/auth/application/service.go`**
+
+    * Extended the `TokenIssuer` contract and `AuthService.Login` method to receive the requesting client ID.
+    * Forwarded the client identity from the login workflow to token issuance.
+    * Converted `ErrClientNotAllowed` into an unauthorized application error with the public message `client not allowed`.
+    * Preserved wrapping of the domain error for internal inspection.
+
+11. **`internal/auth/application/service_test.go`**
+
+    * Updated authentication-service tests to provide client identifiers.
+    * Verified propagation of the client ID to the token issuer.
+    * Added coverage for converting an unauthorized client into an `AppError` with the unauthorized error code.
+    * Confirmed that the resulting application error retains the original domain error.
+
+12. **`internal/auth/transport/http.go`**
+
+    * Added the `client_id` field to the login request DTO.
+    * Forwarded the client identifier from the decoded HTTP request into the authentication application service.
+
+13. **`internal/auth/transport/http_test.go`**
+
+    * Updated login request payloads to include `client_id`.
+    * Verified that the HTTP handler forwards the requested client to the token issuer.
+    * Added an unauthorized-client scenario returning HTTP `401 Unauthorized`.
+    * Verified that rejected-client responses do not disclose the configured client allowlist.
+    * Updated the integration-style login test to configure and use an allowed client.
+
+14. **`cmd/register_routes_test.go`**
+
+    * Updated the public login route test to include the Swagger client identifier.
+    * Extended the route-level token issuer stub to receive and record the client ID.
+    * Verified that the route forwards `golist-swagger` through the complete login flow.
+
+15. **`coverage.out`**
+
+    * Added the generated Go test coverage profile containing execution data for application, infrastructure, transport, bootstrap, middleware, repository, and command packages.
+
+### Conclusion
+
+The authentication flow now binds each access token to an explicitly allowed client application. Unknown or missing clients are rejected during issuance, while token validation also ensures that the embedded client remains authorized.
+
+This establishes a configurable client allowlist across all application environments and adds test coverage from configuration loading through the HTTP login endpoint, without exposing allowed client identifiers in error responses.
+
+
+## 2026/07/21 - vol-02/cap11e
+
+This update introduces the initial API documentation structure for GoList, covering the currently operational user registration and authentication endpoints.
+
+The change set adds bilingual Markdown documentation, an OpenAPI specification, and a containerized Swagger UI environment. It also records the current CORS limitation that prevents the web frontend and Swagger UI from being authorized simultaneously during development.
+
+1. **Makefile**
+
+   * Added `swagger-up` to start the Swagger UI service and expose it at `http://localhost:8081`.
+   * Added `swagger-down` to stop and remove the Swagger UI container.
+   * Added `swagger-logs` to follow the service logs.
+   * Registered the new Swagger commands as phony targets.
+
+2. **docker-compose.yml**
+
+   * Added a `swagger-ui` service based on `swaggerapi/swagger-ui:v5.31.0`.
+   * Exposed the Swagger UI locally through `127.0.0.1:8081`.
+   * Mounted `docs/swagger/openapi.yaml` inside the container in read-only mode.
+   * Configured Swagger UI to load the mounted OpenAPI specification automatically.
+   * Assigned the service to the `docs` profile so it is not started with the project’s default services.
+
+3. **docs/swagger/openapi.yaml**
+
+   * Added the initial OpenAPI 3.0.3 specification for the GoList API.
+   * Documented the local API server with a configurable port.
+   * Added `Users` and `Auth` operation groups.
+   * Documented `POST /users`, including:
+
+     * request body and validation constraints;
+     * successful user creation response;
+     * invalid JSON and validation errors;
+     * duplicate email conflicts;
+     * internal server errors.
+   * Documented `POST /auth/login`, including:
+
+     * credentials request body;
+     * Bearer token response;
+     * invalid request errors;
+     * invalid credential responses;
+     * the `WWW-Authenticate` response header;
+     * internal server errors.
+   * Added reusable schemas for user creation, public user data, login data, standard error envelopes, and field validation errors.
+   * Added reusable definitions for the `X-Request-ID` request and response headers.
+   * Registered the standard API error codes currently represented by the application.
+
+4. **docs/swagger/README.md**
+
+   * Added instructions for viewing the OpenAPI specification through the local Swagger UI service.
+   * Documented the Makefile commands used to start, inspect, and stop Swagger UI.
+   * Added an alternative workflow using the web-based Swagger Editor.
+   * Clarified the current documentation scope and the standard success, error, and request ID conventions.
+   * Documented that the Swagger container does not modify the Go application or introduce application dependencies.
+
+5. **docs/api.md**
+
+   * Added functional API documentation in Portuguese.
+   * Documented the local base URL and the currently supported endpoints.
+   * Described the standard `data` success envelope and `error` failure envelope.
+   * Documented `X-Request-ID` propagation and its optional presence in error bodies.
+   * Added request, response, validation, error, and `curl` examples for user registration.
+   * Added request, response, error, authentication header, and `curl` examples for login.
+   * Listed the standard error codes used by the API.
+   * Added references to the OpenAPI specification and Swagger usage guide.
+
+6. **docs/api.en.md**
+
+   * Added an English version of the functional API documentation.
+   * Mirrored the documented contracts, validation rules, response envelopes, errors, and command-line examples from the Portuguese documentation.
+   * Added English references to the OpenAPI specification and Swagger guide.
+
+7. **docs/pendencias.md**
+
+   * Added a project pending-items document.
+   * Recorded the current limitation of supporting only one configured CORS origin through `ALLOWED_ORIGIN`.
+   * Documented the impact of switching authorization between the web frontend and Swagger UI.
+   * Clarified that native mobile applications are not affected by browser CORS enforcement.
+   * Proposed support for an explicit list of allowed origins through an `ALLOWED_ORIGINS` configuration.
+   * Defined planned bootstrap, middleware, environment documentation, and test changes.
+   * Added completion criteria for multiple origins, preflight requests, unauthorized origins, and requests without an `Origin` header.
+
+8. **README.md**
+
+   * Expanded the documentation index with links to the Portuguese and English API references.
+   * Added references to the OpenAPI specification and Swagger usage guide.
+
+### Conclusion
+
+GoList now provides an initial, executable API documentation environment for user registration and login. Developers can inspect the contracts in Markdown or interact with them through a locally hosted Swagger UI.
+
+The update also makes the current single-origin CORS limitation explicit and defines the expected direction for supporting the frontend and API documentation interface simultaneously.
+
+
+## 2026/07/20 - vol-02/cap11d
+
+Implemented the initial JWT-based authentication flow for the GoList API, introducing access-token generation, validation, login handling, and the required environment configuration.
+
+The change integrates the authentication module with the existing user service and HTTP server composition, exposes a public login endpoint, and standardizes invalid credentials as unauthorized application errors.
+
+Comprehensive unit and integration tests were added across configuration, token infrastructure, application services, HTTP transport, and route registration.
+
+1. **`.env.dev.example`**
+
+   * Organized the environment variables into database, connection-pool, and JWT configuration groups.
+   * Added the JWT secret, issuer, audience, and access-token lifetime variables.
+   * Defined the expected Base64 representation for the JWT signing secret.
+   * Preserved the existing database and connection-pool configuration while improving its documentation.
+
+2. **`internal/bootstrap/config.go`**
+
+   * Added the `JWTConfig` structure with signing secret, issuer, audience, and access-token lifetime settings.
+   * Included JWT configuration in the main application `Config`.
+   * Added validation requiring:
+
+     * a signing secret with at least 32 bytes;
+     * a non-empty issuer;
+     * a non-empty audience;
+     * a positive access-token lifetime.
+   * Integrated JWT validation into the general application configuration validation flow.
+
+3. **`internal/bootstrap/bootstrap.go`**
+
+   * Added Base64 decoding for the `JWT_SECRET_BASE64` environment variable.
+   * Added loading of JWT issuer, audience, and access-token TTL values.
+   * Configured a default access-token lifetime of 900 seconds.
+   * Populated the new JWT configuration section during application bootstrap.
+   * Returned explicit configuration errors when the signing secret cannot be decoded or the JWT lifetime is invalid.
+
+4. **`internal/bootstrap/bootstrap_test.go` and `internal/bootstrap/config_test.go`**
+
+   * Added JWT environment variables to the isolated configuration-test environment.
+   * Added reusable valid JWT test settings for the secret, issuer, and audience.
+   * Extended temporary environment-file helpers to provide required JWT values by default.
+   * Added tests covering:
+
+     * invalid Base64 secrets;
+     * decoded secrets shorter than 32 bytes;
+     * non-numeric access-token TTL values;
+     * zero and negative TTL values;
+     * configured and default token lifetimes;
+     * loading the decoded secret, issuer, and audience;
+     * validation of each required JWT configuration field.
+   * Updated existing valid configuration fixtures to include JWT settings.
+
+5. **`internal/auth/infrastructure/token_service.go`**
+
+   * Added a JWT token service based on `github.com/golang-jwt/jwt/v5`.
+   * Added constructor validation for the signing secret, issuer, audience, and token lifetime.
+   * Copied the supplied secret into the service to prevent later mutation of the original byte slice.
+   * Added HS256 access-token generation using registered JWT claims.
+   * Included issuer, subject, audience, issued-at, and expiration claims.
+   * Used the authenticated user UUID as the token subject.
+   * Returned both the signed token and its expiration timestamp.
+   * Added token parsing and validation with:
+
+     * an explicit HS256 algorithm restriction;
+     * required issuer and audience values;
+     * mandatory expiration;
+     * issued-at validation;
+     * a 30-second clock-skew allowance.
+   * Added `ErrInvalidToken` as the normalized error returned for malformed, expired, invalid, or unsupported tokens.
+   * Parsed validated token subjects back into user UUID values.
+
+6. **`internal/auth/infrastructure/token_service_test.go`**
+
+   * Added constructor tests for valid and invalid token-service configurations.
+   * Verified that the service protects its secret from mutations to the original input slice.
+   * Added token-generation tests covering all registered claims and expiration calculations.
+   * Verified that issuing and parsing a token returns the original user identifier.
+   * Added parsing tests for:
+
+     * valid tokens;
+     * expired tokens;
+     * invalid signatures;
+     * incorrect issuers and audiences;
+     * missing expiration claims;
+     * missing and malformed subjects;
+     * malformed token strings;
+     * unsupported signing algorithms;
+     * expiration and issued-at values inside and outside the configured clock-skew allowance.
+
+7. **`internal/auth/application/service.go`**
+
+   * Added the authentication application service responsible for login operations.
+   * Defined the `CredentialAuthenticator` and `TokenIssuer` interfaces required by the service.
+   * Added `LoginResult` to return the generated access token and expiration timestamp.
+   * Implemented credential authentication through the existing user service.
+   * Converted invalid credentials into a standardized unauthorized application error.
+   * Ensured that access tokens are issued only after successful authentication.
+   * Wrapped token-generation failures with contextual error information.
+
+8. **`internal/auth/application/session_service.go`**
+
+   * Reused the shared `CredentialAuthenticator` interface introduced by the authentication service.
+   * Removed the duplicate interface declaration from the session service.
+   * Kept session authentication and token-based login dependent on the same credential-authentication abstraction.
+
+9. **`internal/auth/application/service_test.go`**
+
+   * Added tests for successful login and token issuance.
+   * Verified that credentials are forwarded correctly to the authenticator.
+   * Verified that the authenticated user ID is passed to the token issuer.
+   * Added tests ensuring invalid credentials become unauthorized application errors while preserving the original wrapped error.
+   * Verified that token issuance is skipped when authentication fails.
+   * Added tests for unexpected authentication failures and contextual wrapping of token-issuance errors.
+
+10. **`internal/auth/transport/http.go`**
+
+    * Added the HTTP transport layer for authentication.
+    * Added the login request DTO containing email and password.
+    * Added the login response DTO containing:
+
+      * `access_token`;
+      * `token_type`;
+      * `expires_in`.
+    * Implemented JSON request decoding for login requests.
+    * Returned bad-request application errors for malformed request bodies.
+    * Delegated authentication to the authentication application service.
+    * Returned successful login results through the standard data response envelope.
+    * Defined the token type as `Bearer`.
+    * Calculated the remaining token lifetime in seconds and prevented negative `expires_in` values.
+
+11. **`internal/auth/transport/http_test.go`**
+
+    * Added tests for malformed login request bodies.
+    * Verified successful login responses and the standard data envelope.
+    * Verified forwarding of email and password credentials.
+    * Confirmed that token responses do not expose password or password-hash fields.
+    * Added tests for internal service failures.
+    * Verified that expired token results return an `expires_in` value of zero.
+    * Added invalid-credentials tests covering:
+
+      * HTTP 401 responses;
+      * the `UNAUTHORIZED` error code;
+      * the public error message;
+      * the `WWW-Authenticate: Bearer` challenge.
+    * Added an integration-style test using the real bcrypt user service and JWT token service.
+    * Verified that the token produced by the HTTP login flow contains the authenticated user ID.
+
+12. **`cmd/main.go`**
+
+    * Initialized the JWT token service using the bootstrap configuration.
+    * Added fatal startup handling for invalid token-service configuration.
+    * Composed the authentication application service from the existing user service and the JWT token service.
+    * Created the authentication HTTP handler.
+    * Injected the user and authentication handlers into the middleware and routing composition.
+
+13. **`cmd/server.go`**
+
+    * Extended `newMiddleware` to receive the authentication handler.
+    * Forwarded the authentication handler to public route registration.
+    * Preserved the separation between public and authenticated route groups.
+    * Kept common and protected middleware composition unchanged while enabling authentication routes to participate in the server setup.
+
+14. **`cmd/register_routes.go`**
+
+    * Extended public route registration to receive the authentication handler.
+    * Registered `POST /auth/login` as a public endpoint.
+    * Connected the login endpoint to the shared error-aware HTTP handler adapter.
+    * Preserved `POST /users` as the existing public user-registration route.
+
+15. **`cmd/register_routes_test.go`**
+
+    * Added a route-level test confirming that `POST /auth/login` is publicly accessible.
+    * Verified that the route does not receive the authentication challenge applied to protected endpoints.
+    * Verified that login credentials reach the authentication service.
+    * Confirmed that the endpoint returns the standard data envelope with the access token and Bearer token type.
+    * Added route-specific stubs for user authentication, token issuance, user persistence, and password hashing.
+
+16. **`cmd/main_test.go`**
+
+    * Updated middleware-construction tests for the additional authentication-handler dependency.
+    * Preserved coverage for common middleware behavior and protected-route enforcement.
+
+17. **`internal/shared/errors/error.go` and `internal/shared/errors/error_test.go`**
+
+    * Added the `NewUnauthorized` application-error constructor.
+    * Associated unauthorized errors with the existing `ErrCodeUnauthorized` code.
+    * Preserved the original cause for error unwrapping and inspection.
+    * Extended constructor tests to cover unauthorized errors.
+
+18. **`internal/users/transport/http.go`**
+
+    * Removed the login request DTO from the users transport package.
+    * Moved authentication-specific HTTP contracts into the new authentication transport module.
+    * Kept user transport focused on user-related requests and responses.
+
+19. **`go.mod` and `go.sum`**
+
+    * Added `github.com/golang-jwt/jwt/v5` version `v5.3.1`.
+    * Updated module checksums for the JWT dependency.
+
+### Conclusion
+
+This change establishes the first complete access-token login flow for GoList. Clients can now authenticate through a public endpoint and receive signed HS256 JWTs containing validated identity, issuer, audience, issuance, and expiration claims.
+
+Authentication responsibilities are separated across application, infrastructure, and HTTP transport layers, while configuration and dependency composition remain centralized in the bootstrap and server packages.
+
+The extensive test coverage validates configuration failures, credential handling, token security rules, HTTP responses, public routing behavior, and integration with the existing user authentication service.
+
+
+## 2026/07/20 - vol-02/cap11c
+
+Implemented the session-based authentication foundation for GoList, covering the application, domain, infrastructure, and HTTP transport layers.
+
+The change introduces secure session token generation, persistent session storage, session validation and revocation, cookie management, and middleware for authenticating requests through an HTTP-only session cookie.
+
+1. **internal/auth/application/session_service.go**
+
+   * Added the `SessionService` application service to coordinate session authentication operations.
+   * Introduced the `CredentialAuthenticator` interface to decouple credential validation from session management.
+   * Added the login flow, which:
+
+     * authenticates the supplied email and password;
+     * generates a cryptographically secure session token;
+     * hashes the token before persistence;
+     * calculates the session expiration time;
+     * creates the session through the domain repository.
+   * Added session validation based on the hashed token and the current time.
+   * Added session revocation using the token hash and revocation timestamp.
+   * Added injectable clock and session lifetime dependencies to support deterministic session behavior.
+
+2. **internal/auth/application/session_token.go**
+
+   * Added secure session token generation using 32 bytes from `crypto/rand`.
+   * Encoded generated tokens with URL-safe Base64 without padding.
+   * Wrapped token-generation failures with operation-specific context.
+   * Added SHA-256 hashing for session tokens so raw credentials do not need to be stored in the database.
+
+3. **internal/auth/domain/errors.go**
+
+   * Added `ErrSessionNotFound` as the domain error returned when no active session matches the provided token.
+
+4. **internal/auth/domain/session.go**
+
+   * Added the `Session` domain model with user, creation, expiration, and revocation information.
+   * Added `CreateSessionDTO` to represent the data required when persisting a new session.
+   * Added the `SessionRepository` contract with operations for:
+
+     * creating sessions;
+     * locating active sessions;
+     * revoking sessions.
+   * Kept session persistence abstractions within the domain layer, independent of the SQL implementation.
+
+5. **internal/auth/infrastructure/session_repository.go**
+
+   * Added `SQLSessionRepository` as the SQL implementation of `domain.SessionRepository`.
+   * Added a constructor receiving the application database connection.
+   * Added a compile-time assertion ensuring the repository satisfies the domain contract.
+   * Implemented session creation with database-generated creation and revocation fields returned to the caller.
+   * Implemented active-session lookup, filtering out revoked and expired sessions.
+   * Converted `sql.ErrNoRows` into the domain-level `ErrSessionNotFound`.
+   * Implemented session revocation by setting `revoked_at` only for sessions that have not already been revoked.
+   * Added contextual wrapping for database operation failures.
+
+6. **internal/auth/transport/identity.go**
+
+   * Added the `AuthenticatedUser` transport identity containing the authenticated user's UUID.
+   * Added a private context key type for authenticated identities.
+   * Added a helper to attach the authenticated user to the request context for downstream handlers.
+
+7. **internal/auth/transport/session_cookie.go**
+
+   * Added session-cookie creation using the `golist_session` cookie name.
+   * Configured session cookies with:
+
+     * application-wide path;
+     * expiration and maximum age;
+     * `HttpOnly`;
+     * configurable `Secure`;
+     * strict same-site behavior.
+   * Added cookie clearing with an expired value and negative maximum age.
+   * Preserved the security-related cookie attributes when clearing an existing session.
+
+8. **internal/auth/transport/session_middleware.go**
+
+   * Added the `SessionValidator` interface for middleware-level session validation.
+   * Added `SessionAuth` middleware to authenticate requests through the `golist_session` cookie.
+   * Rejected requests when the cookie is absent, empty, expired, revoked, or otherwise not associated with an active session.
+   * Added the authenticated user identity to the request context before invoking protected handlers.
+   * Added standardized unauthorized responses using the shared HTTP error format and request identifier.
+   * Added internal-error logging with the request identifier for unexpected validation failures.
+   * Added standardized internal-server-error responses without exposing implementation details to clients.
+
+### Conclusion
+
+This change establishes the core session authentication architecture for GoList, separating authentication orchestration, domain contracts, SQL persistence, and HTTP concerns.
+
+Session tokens are generated securely, stored only as hashes, validated against expiration and revocation state, and transported through protected HTTP-only cookies. Authenticated requests now carry a user identity in their context for use by protected application handlers.
+
+
+## 2026/07/20 - vol-02/cap11b
+
+This change introduces the initial authentication flow for GoList users and prepares the persistence layer for session management.
+
+The user application service can now validate credentials while preventing user enumeration through a single public authentication error. The update also expands automated coverage for the application and HTTP transport layers and adds the database structure required to store revocable sessions.
+
+1. **internal/users/application/service.go**
+
+   * Added the `ErrInvalidCredentials` application error for failed authentication attempts.
+   * Added the `Authenticate` method to the user service.
+   * Normalized login email addresses by trimming whitespace and converting them to lowercase before repository lookup.
+   * Retrieved users through the existing `FindByEmail` repository operation.
+   * Converted missing-user and password-comparison failures into the same `ErrInvalidCredentials` result.
+   * Preserved unexpected repository failures so infrastructure errors can be handled separately.
+   * Returned the authenticated domain user after successful credential validation.
+
+2. **internal/users/application/service_test.go**
+
+   * Added service-level tests for successful authentication.
+   * Verified email normalization before repository access.
+   * Verified that the stored password hash and submitted password are forwarded to the password hasher.
+   * Added coverage for incorrect passwords and missing users.
+   * Confirmed that password comparison is not attempted when the user does not exist.
+   * Added coverage ensuring unexpected repository errors are preserved.
+   * Extended the user repository stub to support `FindByEmail` inputs, results, and failures.
+   * Extended the password hasher stub to record comparison calls and simulate comparison errors.
+
+3. **internal/users/transport/http.go**
+
+   * Added the `LoginRequest` DTO containing the email and password fields required by the authentication endpoint.
+
+4. **internal/users/transport/http_test.go**
+
+   * Added HTTP transport tests for user registration.
+   * Verified that successful registration returns HTTP `201 Created`.
+   * Verified the JSON content type and standardized `data` response envelope.
+   * Confirmed that registration responses contain only the user ID, name, and email.
+   * Ensured that plaintext passwords and password hashes are never exposed in HTTP responses.
+   * Added coverage for converting duplicate-email conflicts into HTTP `409 Conflict`.
+   * Added coverage for converting unexpected service failures into HTTP `500 Internal Server Error`.
+   * Verified the standardized error codes and public error messages returned by the shared HTTP handler.
+   * Added transport-specific repository and password hasher stubs.
+
+5. **migrations/000005_create_sessions.up.sql**
+
+   * Added the `sessions` table for storing authenticated user sessions.
+   * Used a hashed token as the session primary key.
+   * Associated each session with a user through a foreign key using cascading deletion.
+   * Added creation, expiration, and optional revocation timestamps.
+   * Added a constraint requiring session expiration to occur after creation.
+   * Added indexes for user-based session lookup and expiration-based queries.
+
+6. **migrations/000005_create_sessions.down.sql**
+
+   * Added the rollback migration for removing the `sessions` table.
+
+### Conclusion
+
+The user module now supports credential verification with normalized email lookup, secure password comparison, and a consistent invalid-credentials response.
+
+The added tests strengthen application and transport behavior, while the new sessions migration establishes the database foundation for issuing, expiring, revoking, and managing authenticated sessions.
+
+
+## 2026/07/20 - vol-02/cap11a
+
+This change set implements the initial user registration flow across the domain, application, infrastructure, and HTTP transport layers.
+
+The registration endpoint now validates and normalizes user input, securely hashes passwords with bcrypt, persists password hashes in PostgreSQL, maps application errors to the existing HTTP error handling structure, and returns a standardized JSON response.
+
+1. **Makefile**
+
+   * Added the `colima-start` target to initialize Colima for Docker-based development on macOS.
+   * Added a validation step that reports an error when Colima is not installed.
+
+2. **cmd/main.go**
+
+   * Added the dependency composition required by the user registration flow.
+   * Instantiated the SQL user repository.
+   * Configured the bcrypt password hasher with the default bcrypt cost.
+   * Created the user application service and HTTP handler.
+   * Injected the user handler into the middleware and route initialization flow.
+
+3. **cmd/server.go**
+
+   * Updated `newMiddleware` to receive the user HTTP handler.
+   * Forwarded the handler to the public route registration function.
+   * Preserved the existing common and authenticated middleware chains.
+
+4. **cmd/register_routes.go**
+
+   * Updated public route registration to accept the user transport handler.
+   * Connected `POST /users` to the new `Handler.Register` method.
+   * Replaced the previous placeholder user creation handler with the application-backed registration flow.
+
+5. **cmd/users.go**
+
+   * Disabled the temporary `createUser` placeholder handler.
+   * Kept the remaining user CRUD placeholder handlers unchanged for later implementation.
+
+6. **cmd/handlers_test.go**
+
+   * Removed the deprecated `createUser` placeholder from response and write-failure test cases.
+   * Preserved coverage for the remaining placeholder handlers.
+
+7. **cmd/main_test.go**
+
+   * Updated middleware tests to satisfy the new user handler dependency.
+   * Passed a nil handler where user registration is not exercised by the tests.
+
+8. **internal/users/application**
+
+   * Added the user registration application service.
+   * Introduced `RegisterInput` as the application-level registration input model.
+   * Normalized names by trimming surrounding whitespace.
+   * Normalized emails by trimming whitespace and converting them to lowercase.
+   * Added validation for required names, required and correctly formatted emails, and passwords between 8 and 72 characters.
+   * Prevented password hashing and repository access when validation fails.
+   * Added password hashing before user persistence.
+   * Converted duplicate-email domain errors into application conflict errors.
+   * Preserved underlying password hasher and repository errors for centralized handling.
+   * Added unit tests covering successful registration, input normalization, validation failures, hashing errors, duplicate emails, repository errors, and password length limits.
+   * Added repository and password hasher stubs to isolate the application service during testing.
+
+9. **internal/users/domain**
+
+   * Added the `PasswordHasher` interface with password hashing and comparison operations.
+   * Added `CreateUseDTO` to group the information required when creating a user.
+   * Extended the user entity with the `PasswordHash` field.
+   * Updated the user repository contract to receive the creation DTO instead of independent name and email arguments.
+   * Reformatted repository method signatures for improved readability.
+
+10. **internal/users/infrastructure/bcrypt_hasher.go**
+
+    * Added a bcrypt implementation of the domain password hasher contract.
+    * Added configurable bcrypt cost support.
+    * Wrapped password generation failures with contextual error information.
+    * Added password comparison using bcrypt's hash verification operation.
+    * Added tests for successful hashing and comparison, incorrect passwords, and invalid bcrypt costs.
+
+11. **internal/users/infrastructure/sql_repository.go**
+
+    * Updated user creation to receive `CreateUseDTO`.
+    * Included the password hash when constructing and inserting users.
+    * Updated the user insert statement to persist `password_hash`.
+    * Updated lookup queries to retrieve password hashes.
+    * Used `COALESCE` when reading password hashes to support records where the new column is still null.
+    * Populated the password hash field in users returned by ID and email lookups.
+
+12. **internal/users/infrastructure/sql_repository_test.go**
+
+    * Updated SQL expectations to include the `password_hash` column and argument.
+    * Updated repository creation tests to use `CreateUseDTO`.
+    * Added assertions for password hash persistence and retrieval.
+    * Added mock row helpers containing the password hash column.
+    * Preserved coverage for successful operations and database failures.
+
+13. **internal/users/transport/http.go**
+
+    * Added the HTTP transport layer for user registration.
+    * Added `RegisterRequest` for decoding name, email, and password from JSON.
+    * Added `UserResponse` to expose only the registered user's identifier, name, and email.
+    * Added a user handler backed by the application service.
+    * Converted malformed JSON bodies into bad-request application errors.
+    * Forwarded validated registration data to the application service.
+    * Returned successful registrations with HTTP `201 Created`.
+    * Prevented password hashes from being included in the HTTP response.
+
+14. **internal/shared/http/response/response.go**
+
+    * Added `DataResponse` as the standard envelope for successful response payloads.
+    * Added `WriteData` to serialize data responses, set the JSON content type, write the supplied status code, and send the encoded body.
+    * Added contextual errors for JSON serialization failures.
+    * Standardized response-writing log messages in English.
+
+15. **internal/shared/http/handler/handler.go**
+
+    * Reformatted the `AppHandler` function type declaration for readability.
+    * Preserved the centralized conversion of application errors into HTTP responses.
+
+16. **internal/shared/errors/error_test.go**
+
+    * Replaced direct structural comparison of application errors with focused assertions.
+    * Added independent checks for error codes and messages.
+    * Added error-chain verification to ensure constructors preserve wrapped causes.
+    * Improved compatibility with error types containing wrapped error values.
+
+17. **internal/integration/sql_repositories_test.go**
+
+    * Updated the integration repository flow to create users through `CreateUseDTO`.
+    * Added a password hash to the integration test user data.
+    * Adapted the test to the updated user repository contract.
+
+18. **migrations/000004_add_password_hash_to_users**
+
+    * Added the `password_hash` column to the `users` table.
+    * Allowed null values to preserve compatibility with existing user records.
+    * Added a check constraint preventing non-null password hashes from being blank.
+    * Added the corresponding down migration to remove the column.
+
+19. **go.mod and go.sum**
+
+    * Added `golang.org/x/crypto` as a direct dependency for bcrypt password handling.
+    * Updated the indirect `golang.org/x/sync` and `golang.org/x/text` dependencies.
+    * Regenerated dependency checksums.
+
+### Conclusion
+
+The API now provides an application-backed `POST /users` registration endpoint with input validation, email normalization, secure bcrypt password hashing, database persistence, and standardized JSON responses.
+
+The implementation establishes clear boundaries between HTTP transport, application logic, domain contracts, and infrastructure while adding focused unit, repository, and integration coverage for the registration workflow.
+
 
 ## 2026/07/18 - vol-02/cap10e
 
