@@ -1,5 +1,64 @@
 # Changelog
 
+## 2026/07/22 - vol-02/cap11h
+
+A new authorization layer was added to map membership roles to the operations they are allowed to perform. The implementation centralizes permission definitions, making future authorization checks consistent and easy to maintain.
+
+Automated tests were also added to validate every supported role, denied operations, and invalid input scenarios.
+
+### 1. Permission model
+
+A new `Permission` type was introduced to represent every action that can be performed within a shopping list.
+
+The implementation defines permissions for both list management and item management, including reading, creating, updating, and deleting resources.
+
+### 2. Role-to-permission mapping
+
+A centralized permission table was implemented through `permissionsByRole`.
+
+Each membership role now exposes a clear set of allowed operations:
+
+- **Viewer**
+  - Read lists
+  - Read items
+
+- **Editor**
+  - Read lists
+  - Read items
+  - Create items
+  - Update items
+  - Delete items
+
+- **Owner**
+  - Full access to lists
+  - Full access to items
+
+This mapping makes authorization rules explicit and avoids scattered permission checks throughout the application.
+
+### 3. Authorization helper
+
+The new `Allow()` function was introduced to verify whether a membership role grants a specific permission.
+
+The implementation uses the standard library `slices.Contains`, providing a simple and expressive authorization mechanism that can be reused by handlers, services, and future middleware.
+
+### 4. Unit tests
+
+Comprehensive unit tests were added for the permission system.
+
+The test suite validates:
+
+- allowed permissions for each role;
+- denied operations;
+- unknown membership roles;
+- unknown permissions.
+
+These tests ensure the authorization matrix behaves correctly and protect against future regressions.
+
+### Conclusion
+
+This chapter establishes the authorization foundation of the GoList domain model by introducing a centralized permission system based on membership roles. The implementation improves maintainability, simplifies future access control logic, and provides a solid base for protecting application resources as new features are introduced.
+
+
 ## 2026/07/22 - vol-02/cap11g
 
 This change set introduces persistent refresh-token authentication to the GoList API, extending the existing JWT login flow with token renewal and logout capabilities.
