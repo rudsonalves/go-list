@@ -42,6 +42,9 @@ func TestAuthLoginRouteIsPublicAndReturnsExpectedEnvelope(t *testing.T) {
 		bootstrap.Config{AllowedOrigin: "http://localhost:5173"},
 		userHandler,
 		authHandler,
+		nil,
+		nil,
+		nil,
 	)
 
 	recorder := httptest.NewRecorder()
@@ -115,6 +118,9 @@ func TestAuthRefreshRouteIsPublicAndReturnsExpectedEnvelope(t *testing.T) {
 		bootstrap.Config{AllowedOrigin: "http://localhost:5173"},
 		userHandler,
 		authHandler,
+		nil,
+		nil,
+		nil,
 	)
 
 	recorder := httptest.NewRecorder()
@@ -173,6 +179,9 @@ func TestAuthLogoutRouteIsPublicAndReturnsNoContent(t *testing.T) {
 		bootstrap.Config{AllowedOrigin: "http://localhost:5173"},
 		userHandler,
 		authHandler,
+		nil,
+		nil,
+		nil,
 	)
 
 	recorder := httptest.NewRecorder()

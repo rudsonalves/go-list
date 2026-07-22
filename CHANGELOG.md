@@ -1,5 +1,187 @@
 # Changelog
 
+## 2026/07/22 - vol-02/cap11k
+
+This change integrates the shopping list and item application layers into the HTTP server, replacing placeholder route handlers with transport handlers backed by concrete services and SQL repositories.
+
+The update also introduces token-based authentication as an application-handler middleware. Protected routes now validate bearer tokens, store the authenticated user identity in the request context, and provide that identity to list and item handlers.
+
+1. **cmd/main.go**
+
+   * Added the list and item application, domain, infrastructure, and transport dependencies to the application bootstrap.
+   * Instantiated the SQL repositories for shopping lists, memberships, and items using the configured database connection.
+   * Created the list authorization service from the membership repository.
+   * Initialized the list and item application services with their repositories and authorization dependency.
+   * Created the list and item HTTP handlers.
+   * Instantiated the authentication middleware using the existing token service.
+   * Injected authentication and the new resource handlers into the HTTP server middleware configuration.
+
+2. **cmd/server.go**
+
+   * Extended `newMiddleware` to receive the authentication middleware and the list and item transport handlers.
+   * Removed the previous route-group-level protection based on the shared mock authentication middleware.
+   * Consolidated public and protected route registration through a single `routeGroup`.
+   * Delegated authentication enforcement to the application-handler middleware registered for each protected endpoint.
+   * Preserved the common HTTP middleware chain for request IDs, logging, panic recovery, and CORS.
+
+3. **cmd/register_routes.go**
+
+   * Added `registerProtected` to compose `AppHandler` functions with application-level middleware before adapting them to `http.Handler`.
+   * Updated authenticated route registration to receive the authentication, list, and item handlers explicitly.
+   * Replaced placeholder list routes with transport handler methods for:
+
+     * listing shopping lists;
+     * creating a shopping list;
+     * retrieving a shopping list by ID.
+   * Replaced placeholder item routes with transport handler methods for:
+
+     * creating an item within a shopping list;
+     * updating an item by ID.
+   * Applied `Authentication.RequireUser` individually to every protected list and item route.
+   * Removed the previous placeholder user, list, item, and commented debug route registrations from the authenticated route group.
+
+4. **cmd/main_test.go**
+
+   * Updated middleware construction tests for the expanded dependency list.
+   * Expanded protected-route coverage to verify authentication enforcement for list and item endpoints.
+   * Added checks that unauthenticated requests receive `401 Unauthorized` and the `WWW-Authenticate: Bearer` header.
+   * Added a regression test confirming that `GET /users` is not automatically protected by the authentication middleware.
+   * Verified that an unregistered public method returns `405 Method Not Allowed` without an authentication challenge.
+
+5. **cmd/register_routes_test.go**
+
+   * Updated public authentication route tests to support the new middleware constructor dependencies.
+   * Preserved coverage for login, token refresh, and logout routes while allowing authentication and domain handlers to remain unset in public-route tests.
+
+6. **internal/auth/transport/access_middleware.go**
+
+   * Added the `TokenParser` interface to abstract access-token parsing and authenticated-user resolution.
+   * Added the `Authentication` transport component and its constructor.
+   * Implemented `RequireUser` as application-handler middleware.
+   * Added strict bearer-token extraction from the `Authorization` header.
+   * Rejected missing, malformed, duplicated, or unsupported authorization headers.
+   * Used the token parser to resolve the authenticated user's UUID.
+   * Stored the authenticated identity in the request context before invoking the protected handler.
+   * Returned structured unauthorized application errors and added the `WWW-Authenticate: Bearer` response header when authentication fails.
+
+7. **internal/auth/transport/access_middleware_test.go**
+
+   * Added tests for missing bearer tokens, invalid schemes, empty tokens, repeated authorization headers, rejected tokens, and accepted tokens.
+   * Verified that invalid authorization input does not invoke the token parser or protected handler.
+   * Verified that accepted tokens are forwarded to the parser and the authenticated user is available to the next handler.
+   * Confirmed that authentication failures produce unauthorized `AppError` values and the expected authentication challenge header.
+   * Added coverage for retrieving a required authenticated user from the request context.
+
+8. **internal/auth/transport/identity.go**
+
+   * Added `CurrentUser` to retrieve an authenticated identity from a context.
+   * Added `RequireCurrentUser` for handlers that require authentication to have already been established.
+   * Added an explicit error when a protected handler is invoked without an authenticated user in its context.
+
+9. **internal/lists/transport/http.go**
+
+   * Added the HTTP transport layer for shopping lists.
+   * Defined the `ListService` interface required by the transport handler.
+   * Added request and response DTOs for shopping-list operations.
+   * Added mapping from the shopping-list domain model to its JSON response representation.
+   * Implemented the list creation handler:
+
+     * retrieves the authenticated user;
+     * decodes the JSON request body;
+     * invokes the application service;
+     * returns the created list with `201 Created`.
+   * Implemented the list retrieval handler:
+
+     * validates the list UUID from the route;
+     * invokes the application service with the authenticated user;
+     * returns the requested list with `200 OK`.
+   * Implemented the list index handler:
+
+     * loads all lists accessible to the authenticated user;
+     * converts the domain collection to response DTOs;
+     * returns the collection with `200 OK`.
+   * Added bad-request errors for malformed request bodies and invalid list identifiers.
+   * Forwarded application-service errors to the shared HTTP error handling flow.
+
+10. **internal/lists/transport/http_test.go**
+
+    * Added transport-level tests for creating, retrieving, and listing shopping lists.
+    * Verified authenticated-user propagation from bearer-token middleware to the list service.
+    * Verified request decoding, service arguments, HTTP status codes, and JSON response envelopes.
+    * Added coverage for malformed JSON and invalid list UUIDs.
+    * Confirmed that invalid input prevents application-service execution.
+    * Verified that service errors are returned unchanged by the handlers.
+
+11. **internal/items/transport/http.go**
+
+    * Added the HTTP transport layer for shopping-list items.
+    * Defined the `ItemService` interface required by the transport handler.
+    * Added request DTOs for item creation and updates.
+    * Added the item response DTO with identifiers, description, quantity, status, and timestamps.
+    * Added mapping from the shopping-item domain model to its JSON response representation.
+    * Implemented the item creation handler:
+
+      * retrieves the authenticated user;
+      * validates the parent list UUID;
+      * decodes the request body;
+      * invokes the item application service;
+      * returns the created item with `201 Created`.
+    * Implemented the item update handler:
+
+      * retrieves the authenticated user;
+      * validates the item UUID;
+      * decodes description, quantity, and status;
+      * builds an `UpdateItemInput`;
+      * invokes the application service;
+      * returns the updated item with `200 OK`.
+    * Added bad-request errors for malformed JSON and invalid route identifiers.
+    * Forwarded domain and application-service errors to the shared HTTP handling layer.
+
+12. **internal/items/transport/http_test.go**
+
+    * Added transport-level tests for item creation and updates.
+    * Verified authenticated-user, list ID, item ID, description, quantity, status, and update-input propagation.
+    * Verified successful response status codes and JSON data envelopes.
+    * Added coverage for invalid list IDs, invalid item IDs, and malformed request bodies.
+    * Confirmed that invalid input prevents application-service execution.
+    * Verified that item-service errors are propagated unchanged.
+
+13. **internal/shared/http/handler/middleware.go**
+
+    * Added the `AppMiddleware` type for middleware operating on error-returning `AppHandler` functions.
+    * Added `ChainApp` to compose application middleware in declaration order.
+    * Enabled route-specific middleware composition before conversion to the standard HTTP handler interface.
+
+14. **internal/shared/middleware/auth.go**
+
+    * Removed the previous mock authentication middleware.
+    * Removed hard-coded bearer-token validation and mock user lookup.
+    * Removed the shared request-based authenticated-user representation and context helpers.
+    * Replaced this temporary implementation with token parsing and identity handling in the authentication transport module.
+
+15. **internal/shared/middleware/auth_test.go**
+
+    * Removed tests associated with the deleted mock authentication implementation.
+    * Superseded hard-coded token and mock-user tests with transport-level authentication tests based on the `TokenParser` abstraction.
+
+16. **cmd/users.go**
+
+    * Removed the obsolete commented-out placeholder implementation for user creation.
+    * Retained the existing placeholder user listing and remaining user handlers.
+
+17. **go.mod**
+
+    * Promoted `github.com/golang-jwt/jwt/v5` from an indirect dependency to a direct dependency, reflecting its direct use by the authentication implementation.
+
+### Conclusion
+
+The server now exposes authenticated shopping-list and item operations through concrete transport handlers connected to application services, authorization rules, and SQL repositories.
+
+Authentication has been moved from a hard-coded shared middleware into a token-driven transport component that integrates with the application-handler error model and propagates UUID-based user identities through request contexts.
+
+The accompanying tests validate route protection, bearer-token handling, identity propagation, request validation, service interaction, and JSON responses across the new HTTP transport flow.
+
+
 ## 2026/07/22 - vol-02/cap11j
 
 This update introduces the application layer for shopping lists and items, establishing authorization checks between users, list memberships, and permitted operations.

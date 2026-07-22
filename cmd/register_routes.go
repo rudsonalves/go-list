@@ -2,6 +2,8 @@ package main
 
 import (
 	authtransport "github.com/rudsonalves/go-list/internal/auth/transport"
+	itemstransport "github.com/rudsonalves/go-list/internal/items/transport"
+	liststransport "github.com/rudsonalves/go-list/internal/lists/transport"
 	httphandler "github.com/rudsonalves/go-list/internal/shared/http/handler"
 	usertransport "github.com/rudsonalves/go-list/internal/users/transport"
 )
@@ -29,35 +31,69 @@ func registerPublicRoutes(
 	)
 }
 
-func registerAuthenticatedRoutes(router routeRegister) {
-	registerUserRoutes(router)
-	registerListRoutes(router)
-	registerItemRoutes(router)
-	// registerTestsRoutes(router)
+func registerProtected(
+	router routeRegister,
+	pattern string,
+	handler httphandler.AppHandler,
+	middlewares ...httphandler.AppMiddleware,
+) {
+	protected := httphandler.ChainApp(
+		handler,
+		middlewares...,
+	)
+	router.Handle(pattern, httphandler.Handle(protected))
 }
 
-func registerUserRoutes(router routeRegister) {
-	router.Handle("GET /users", httphandler.Handle(listUsers))
-	router.Handle("GET /users/{id}", httphandler.Handle(getUser))
-	router.Handle("PUT /users/{id}", httphandler.Handle(updateUser))
-	router.Handle("DELETE /users/{id}", httphandler.Handle(deleteUser))
+func registerAuthenticatedRoutes(
+	router routeRegister,
+	authentication *authtransport.Authentication,
+	listHandler *liststransport.Handler,
+	itemHandler *itemstransport.Handler,
+) {
+	registerListRoutes(router, authentication, listHandler)
+	registerItemRoutes(router, authentication, itemHandler)
 }
 
-func registerListRoutes(router routeRegister) {
-	router.Handle("GET /lists", httphandler.Handle(listLists))
-	router.Handle("POST /lists", httphandler.Handle(createList))
-	router.Handle("GET /lists/{id}", httphandler.Handle(getList))
-	router.Handle("PUT /lists/{id}", httphandler.Handle(updateList))
-	router.Handle("DELETE /lists/{id}", httphandler.Handle(deleteList))
+func registerListRoutes(
+	router routeRegister,
+	authentication *authtransport.Authentication,
+	handler *liststransport.Handler,
+) {
+	registerProtected(
+		router,
+		"GET /lists",
+		handler.List,
+		authentication.RequireUser,
+	)
+	registerProtected(
+		router,
+		"POST /lists",
+		handler.Create,
+		authentication.RequireUser,
+	)
+	registerProtected(
+		router,
+		"GET /lists/{id}",
+		handler.Get,
+		authentication.RequireUser,
+	)
 }
 
-func registerItemRoutes(router routeRegister) {
-	router.Handle("POST /lists/{id}/items", httphandler.Handle(createItem))
-	router.Handle("GET /items/{id}", httphandler.Handle(getItem))
-	router.Handle("PATCH /items/{id}", httphandler.Handle(updateItem))
-	router.Handle("DELETE /items/{id}", httphandler.Handle(deleteItem))
+func registerItemRoutes(
+	router routeRegister,
+	authentication *authtransport.Authentication,
+	handler *itemstransport.Handler,
+) {
+	registerProtected(
+		router,
+		"POST /lists/{id}/items",
+		handler.Create,
+		authentication.RequireUser,
+	)
+	registerProtected(
+		router,
+		"PATCH /items/{id}",
+		handler.Update,
+		authentication.RequireUser,
+	)
 }
-
-// func registerTestsRoutes(router routeRegister) {
-// 	router.Handle("/debug/panic", httphandler.Handle(simulatePanic))
-// }

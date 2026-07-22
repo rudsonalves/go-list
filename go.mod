@@ -11,7 +11,7 @@ require github.com/DATA-DOG/go-sqlmock v1.5.2
 
 require golang.org/x/crypto v0.54.0
 
-require github.com/golang-jwt/jwt/v5 v5.3.1 // indirect
+require github.com/golang-jwt/jwt/v5 v5.3.1
 
 require (
 	github.com/google/uuid v1.6.0

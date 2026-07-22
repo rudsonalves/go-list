@@ -4,6 +4,8 @@ import (
 	"net/http"
 
 	"github.com/rudsonalves/go-list/internal/bootstrap"
+	itemstransport "github.com/rudsonalves/go-list/internal/items/transport"
+	liststransport "github.com/rudsonalves/go-list/internal/lists/transport"
 	"github.com/rudsonalves/go-list/internal/shared/middleware"
 
 	authtransport "github.com/rudsonalves/go-list/internal/auth/transport"
@@ -22,6 +24,9 @@ func newMiddleware(
 	cfg bootstrap.Config,
 	userHandler *usertransport.Handler,
 	authHandler *authtransport.Handler,
+	authentication *authtransport.Authentication,
+	listHandler *liststransport.Handler,
+	itemHandler *itemstransport.Handler,
 ) http.Handler {
 	mux := http.NewServeMux()
 
@@ -32,25 +37,18 @@ func newMiddleware(
 		middleware.CORS(cfg.AllowedOrigin),
 	}
 
-	protected := []middleware.Middleware{
-		middleware.Auth,
-	}
-
-	publicRoutes := routeGroup{
-		mux: mux,
-	}
-
-	authenticatedRoutes := routeGroup{
-		mux:         mux,
-		middlewares: protected,
-	}
-
+	routes := routeGroup{mux: mux}
 	registerPublicRoutes(
-		publicRoutes,
+		routes,
 		userHandler,
 		authHandler,
 	)
-	registerAuthenticatedRoutes(authenticatedRoutes)
+	registerAuthenticatedRoutes(
+		routes,
+		authentication,
+		listHandler,
+		itemHandler,
+	)
 
 	return middleware.Chain(mux, common...)
 }

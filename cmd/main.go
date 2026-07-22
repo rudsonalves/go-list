@@ -7,6 +7,13 @@ import (
 	"github.com/rudsonalves/go-list/internal/bootstrap"
 	"golang.org/x/crypto/bcrypt"
 
+	itemsapp "github.com/rudsonalves/go-list/internal/items/application"
+	listsapp "github.com/rudsonalves/go-list/internal/lists/application"
+	listsdomain "github.com/rudsonalves/go-list/internal/lists/domain"
+
+	itemstransport "github.com/rudsonalves/go-list/internal/items/transport"
+	liststransport "github.com/rudsonalves/go-list/internal/lists/transport"
+
 	userapp "github.com/rudsonalves/go-list/internal/users/application"
 	usersinfra "github.com/rudsonalves/go-list/internal/users/infrastructure"
 	usertransport "github.com/rudsonalves/go-list/internal/users/transport"
@@ -14,6 +21,9 @@ import (
 	authapp "github.com/rudsonalves/go-list/internal/auth/application"
 	authinfra "github.com/rudsonalves/go-list/internal/auth/infrastructure"
 	authtransport "github.com/rudsonalves/go-list/internal/auth/transport"
+	listsinfra "github.com/rudsonalves/go-list/internal/lists/infrastructure"
+
+	itemsinfra "github.com/rudsonalves/go-list/internal/items/infrastructure"
 )
 
 func main() {
@@ -71,10 +81,25 @@ func main() {
 	)
 	authHandler := authtransport.NewHandler(authService)
 
+	listRepository := listsinfra.NewSQLListRepository(db)
+	membershipRepository := listsinfra.NewSQLMembershipRepository(db)
+	itemRepository := itemsinfra.NewSQLItemRepository(db)
+
+	authorizer := listsdomain.NewAuthorizer(membershipRepository)
+	listService := listsapp.NewListService(listRepository, authorizer)
+	itemService := itemsapp.NewItemService(itemRepository, authorizer)
+
+	listHandler := liststransport.NewHandler(listService)
+	itemHandler := itemstransport.NewHandler(itemService)
+	authentication := authtransport.NewAuthentication(tokenService)
+
 	handler := newMiddleware(
 		cfg,
 		userHandler,
 		authHandler,
+		authentication,
+		listHandler,
+		itemHandler,
 	)
 	server := newServer(cfg, handler)
 	log.Printf("server initialized: addr=%s env=%s",

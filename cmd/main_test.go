@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	authtransport "github.com/rudsonalves/go-list/internal/auth/transport"
 	"github.com/rudsonalves/go-list/internal/bootstrap"
 )
 
@@ -76,6 +77,9 @@ func TestNewMiddlewareAppliesCommonMiddleware(t *testing.T) {
 		bootstrap.Config{AllowedOrigin: allowedOrigin},
 		nil,
 		nil,
+		nil,
+		nil,
+		nil,
 	)
 	req := httptest.NewRequest(http.MethodOptions, "/users", nil)
 	req.Header.Set("Origin", allowedOrigin)
@@ -102,17 +106,55 @@ func TestNewMiddlewareProtectsAuthenticatedRoutes(t *testing.T) {
 
 	handler := newMiddleware(bootstrap.Config{
 		AllowedOrigin: "http://localhost:5173",
-	}, nil, nil)
-	req := httptest.NewRequest(http.MethodGet, "/users", nil)
-	recorder := httptest.NewRecorder()
+	}, nil, nil, authtransport.NewAuthentication(nil), nil, nil)
 
-	handler.ServeHTTP(recorder, req)
-
-	if recorder.Code != http.StatusUnauthorized {
-		t.Errorf("status = %d, want %d", recorder.Code, http.StatusUnauthorized)
+	tests := []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/lists"},
+		{http.MethodPost, "/lists"},
+		{http.MethodGet, "/lists/8b150353-ea10-4513-a559-32071a190310"},
+		{http.MethodPost, "/lists/8b150353-ea10-4513-a559-32071a190310/items"},
+		{http.MethodPatch, "/items/9a34e683-e1bc-4b03-af0e-a437c252fd06"},
 	}
+	for _, tt := range tests {
+		t.Run(tt.method+" "+tt.path, func(t *testing.T) {
+			req := httptest.NewRequest(tt.method, tt.path, nil)
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, req)
 
-	if got := recorder.Header().Get("WWW-Authenticate"); got != "Bearer" {
-		t.Errorf("WWW-Authenticate = %q, want %q", got, "Bearer")
+			if recorder.Code != http.StatusUnauthorized {
+				t.Errorf("status = %d, want %d", recorder.Code, http.StatusUnauthorized)
+			}
+			if got := recorder.Header().Get("WWW-Authenticate"); got != "Bearer" {
+				t.Errorf("WWW-Authenticate = %q, want %q", got, "Bearer")
+			}
+		})
+	}
+}
+
+func TestNewMiddlewareDoesNotProtectUsersIndex(t *testing.T) {
+	t.Parallel()
+
+	handler := newMiddleware(
+		bootstrap.Config{AllowedOrigin: "http://localhost:5173"},
+		nil,
+		nil,
+		authtransport.NewAuthentication(nil),
+		nil,
+		nil,
+	)
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(
+		recorder,
+		httptest.NewRequest(http.MethodGet, "/users", nil),
+	)
+
+	if recorder.Code != http.StatusMethodNotAllowed {
+		t.Errorf("status = %d, want %d", recorder.Code, http.StatusMethodNotAllowed)
+	}
+	if got := recorder.Header().Get("WWW-Authenticate"); got != "" {
+		t.Errorf("WWW-Authenticate = %q, want empty", got)
 	}
 }
