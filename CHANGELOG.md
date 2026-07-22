@@ -1,5 +1,47 @@
 # Changelog
 
+## 2026/07/22 - vol-02/cap11i
+
+This change reorganizes the list infrastructure repositories by separating list and membership persistence into dedicated files.
+
+The refactor preserves the existing repository behavior while improving the organization and responsibility boundaries of the infrastructure package. The corresponding tests were also separated to follow the new repository structure.
+
+1. **internal/lists/infrastructure/list_repository.go**
+
+   * Renamed `sql_repository.go` to `list_repository.go`.
+   * Kept the SQL repository implementation responsible for list persistence.
+   * Removed the membership repository implementation from the list repository file.
+   * Preserved the existing list error translation behavior.
+
+2. **internal/lists/infrastructure/list_repository_test.go**
+
+   * Renamed `sql_repository_test.go` to `list_repository_test.go`.
+   * Kept the tests related to the list repository in the renamed file.
+   * Removed the membership repository test suite from the list repository tests.
+
+3. **internal/lists/infrastructure/membership_repository.go**
+
+   * Added a dedicated file for `SQLMembershipRepository`.
+   * Moved the constructor and `domain.MembershipRepository` interface assertion into the new file.
+   * Moved the `Find` implementation used to retrieve memberships by list and user identifiers.
+   * Preserved the translation of `sql.ErrNoRows` into `domain.ErrMembershipNotFound`.
+   * Preserved contextual wrapping for database and row-scanning errors.
+
+4. **internal/lists/infrastructure/membership_repository_test.go**
+
+   * Added a dedicated test file for `SQLMembershipRepository`.
+   * Moved the successful membership lookup test into the new test suite.
+   * Preserved coverage for memberships that are not found.
+   * Preserved coverage for database access failures and row-scanning errors.
+   * Continued validating all SQL mock expectations.
+
+### Conclusion
+
+The lists infrastructure now separates list and membership repositories into dedicated implementation and test files.
+
+This refactor improves module organization and repository responsibility boundaries without changing the existing persistence behavior or error-handling guarantees.
+
+
 ## 2026/07/22 - vol-02/cap11h
 
 A new authorization layer was added to map membership roles to the operations they are allowed to perform. The implementation centralizes permission definitions, making future authorization checks consistent and easy to maintain.
