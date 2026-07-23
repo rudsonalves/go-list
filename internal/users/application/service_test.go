@@ -234,7 +234,7 @@ func TestValidateRegistration(t *testing.T) {
 }
 
 type stubUserRepository struct {
-	createInput       domain.CreateUseDTO
+	createInput       domain.CreateUserDTO
 	createCalled      bool
 	createResult      domain.User
 	createErr         error
@@ -243,7 +243,7 @@ type stubUserRepository struct {
 	findByEmailErr    error
 }
 
-func (s *stubUserRepository) Create(_ context.Context, input domain.CreateUseDTO) (domain.User, error) {
+func (s *stubUserRepository) Create(_ context.Context, input domain.CreateUserDTO) (domain.User, error) {
 	s.createCalled = true
 	s.createInput = input
 	if s.createErr != nil {

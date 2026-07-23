@@ -1,57 +1,35 @@
-# GoList API (Markdown)
+# GoList API
 
-Functional API documentation for GoList focused on the endpoints currently working in production flow.
+This document describes only the routes registered by the current
+implementation. The target product is described in `docs/projeto.md`, and known
+gaps are tracked in `docs/pendencias.md`.
 
-## Base URL
+## Base URL and conventions
 
-- Local: `http://localhost:8080`
+- Local URL: `http://localhost:8080`
+- JSON success envelope: `{"data": ...}`
+- JSON error envelope: `{"error":{"code":"...","message":"..."}}`
+- `X-Request-ID` is accepted and returned by the API.
 
-## Covered endpoints
+Protected routes require `Authorization: Bearer <access_token>`.
 
-- `POST /users` - Create user
-- `POST /auth/login` - Login
+## Implemented endpoints
 
-## Response format
+| Method | Route | Authentication | Purpose |
+| --- | --- | --- | --- |
+| POST | `/users` | Public | Register a user |
+| POST | `/auth/login` | Public | Issue access and refresh tokens |
+| POST | `/auth/refresh` | Public | Issue a new access token |
+| POST | `/auth/logout` | Public | Revoke a refresh token |
+| GET | `/lists` | Bearer | List the current user's lists |
+| POST | `/lists` | Bearer | Create a list |
+| GET | `/lists/{id}` | Bearer | Read an accessible list |
+| POST | `/lists/{id}/items` | Bearer | Add an item |
+| PATCH | `/items/{id}` | Bearer | Update an item |
 
-Success:
+## Main request bodies
 
-```json
-{
-  "data": {}
-}
-```
-
-Error:
-
-```json
-{
-  "error": {
-    "code": "BAD_REQUEST",
-    "message": "error message",
-    "request_id": "optional",
-    "details": [
-      {
-        "field": "email",
-        "message": "invalid email format"
-      }
-    ]
-  }
-}
-```
-
-## Request ID
-
-- Optional request header: `X-Request-ID`
-- The API always responds with `X-Request-ID`
-- On error responses, `error.request_id` may be present
-
-## 1) Create user
-
-`POST /users`
-
-Creates a new user.
-
-### Body
+### Register
 
 ```json
 {
@@ -61,54 +39,10 @@ Creates a new user.
 }
 ```
 
-### Validation rules
+The name is required, the email must be valid, and the password must contain
+between 8 and 72 characters.
 
-- `name`: required
-- `email`: required and must be a valid email format
-- `password`: minimum 8 and maximum 72 characters
-
-### 201 response
-
-```json
-{
-  "data": {
-    "id": "9764ef1d-ae2e-4ba2-a92a-d81a7d4894aa",
-    "name": "Ada Lovelace",
-    "email": "ada@example.com"
-  }
-}
-```
-
-### Possible errors
-
-- `400 BAD_REQUEST`
-  - invalid JSON body (`invalid request body`)
-  - validation violations (`invalid input` + `details`)
-- `409 CONFLICT`
-  - email already exists (`email already exists`)
-- `500 INTERNAL_ERROR`
-  - internal failure (`Erro interno do servidor.`)
-
-### curl example
-
-```bash
-curl -i -X POST "http://localhost:8080/users" \
-  -H "Content-Type: application/json" \
-  -H "X-Request-ID: req-001" \
-  -d '{
-    "name": "Ada Lovelace",
-    "email": "ada@example.com",
-    "password": "secure123"
-  }'
-```
-
-## 2) Login
-
-`POST /auth/login`
-
-Authenticates with email, password, and a client identifier and returns access and refresh tokens.
-
-### Body
+### Login
 
 ```json
 {
@@ -118,53 +52,9 @@ Authenticates with email, password, and a client identifier and returns access a
 }
 ```
 
-### Fields
+The response contains a JWT access token and an opaque persisted refresh token.
 
-- `email`: required
-- `password`: required
-- `client_id`: required — identifier of a client configured in the API (e.g. `golist-mobile`, `golist-swagger`)
-
-### 200 response
-
-```json
-{
-  "data": {
-    "access_token": "access.jwt.token",
-    "refresh_token": "opaque.refresh.token",
-    "token_type": "Bearer",
-    "expires_in": 900
-  }
-}
-```
-
-### Possible errors
-
-- `400 BAD_REQUEST`
-  - invalid JSON body (`invalid request body`)
-- `401 UNAUTHORIZED`
-  - invalid credentials (`invalid email or password`)
-  - unauthorized client (`client not allowed`)
-  - response header: `WWW-Authenticate: Bearer`
-- `500 INTERNAL_ERROR`
-  - internal failure (`Erro interno do servidor.`)
-
-### curl example
-
-```bash
-curl -i -X POST "http://localhost:8080/auth/login" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "email": "ada@example.com",
-    "password": "secure123",
-    "client_id": "golist-swagger"
-  }'
-```
-
-## 3) Refresh authentication
-
-`POST /auth/refresh`
-
-Accepts an active refresh token and returns a new access token.
+### Refresh and logout
 
 ```json
 {
@@ -172,44 +62,59 @@ Accepts an active refresh token and returns a new access token.
 }
 ```
 
-### 200 response
+Refresh returns a new access token. The current implementation does not rotate
+the refresh token. Logout returns `204 No Content` and is idempotent.
+
+### Create a list
 
 ```json
 {
-  "data": {
-    "access_token": "new.access.jwt.token",
-    "token_type": "Bearer",
-    "expires_in": 900
-  }
+  "name": "Weekly groceries"
 }
 ```
 
-An unknown, expired, or revoked refresh token produces `401 UNAUTHORIZED`.
+The authenticated user becomes the list owner.
 
-## 4) Logout
-
-`POST /auth/logout`
-
-Revokes the presented refresh token and returns `204 No Content`. The operation is idempotent.
+### Create an item
 
 ```json
 {
-  "refresh_token": "opaque.refresh.token"
+  "description": "Coffee",
+  "quantity": 2
 }
 ```
 
-## Standard error codes
+The item starts with the `pending` status. Only owners and editors can create
+items.
 
-- `BAD_REQUEST`
-- `UNAUTHORIZED`
-- `FORBIDDEN`
-- `NOT_FOUND`
-- `CONFLICT`
-- `INTERNAL_ERROR`
+### Update an item
 
-## Swagger/OpenAPI
+```json
+{
+  "description": "Coffee beans",
+  "quantity": 1,
+  "status": "purchased"
+}
+```
 
-For interactive documentation:
+Accepted statuses are `pending` and `purchased`. The current handler expects all
+three editable fields; partial PATCH semantics are still pending definition.
 
-- OpenAPI file: `docs/swagger/openapi.yaml`
-- Swagger usage guide: `docs/swagger/README.md`
+## Roles
+
+| Role | Read list/items | Create/update/delete items | Update/delete list |
+| --- | --- | --- | --- |
+| `viewer` | Yes | No | No |
+| `editor` | Yes | Yes | No |
+| `owner` | Yes | Yes | Yes |
+
+Some permissions are already represented in the domain even though their HTTP
+endpoints have not been implemented yet.
+
+## OpenAPI
+
+- Specification: `docs/swagger/openapi.yaml`
+- Local UI: `make swagger-up ENV=dev`
+
+The OpenAPI file covers authentication but still needs list and item contracts.
+That known divergence is tracked in `docs/pendencias.md`.

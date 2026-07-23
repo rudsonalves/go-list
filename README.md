@@ -1,25 +1,56 @@
 # GoList
 
-API HTTP em Go para gerenciamento de listas de compras compartilhadas.
+Produto em desenvolvimento para gerenciamento de listas de compras
+compartilhadas, com API HTTP escrita em Go.
 
 ## Visão Geral
 
-A GoList é o projeto base para evolução incremental de uma API realista, cobrindo desde fundamentos HTTP até práticas de produção.
+A GoList nasceu em paralelo ao texto *Go - Essencial Volume 2*, mas possui
+identidade, arquitetura e roadmap próprios. O livro registra parte de sua
+origem e futuramente apenas fará referência a decisões e trechos selecionados
+do código.
+
+O projeto está temporariamente congelado para revisão da arquitetura construída
+durante essa primeira fase. Depois dessa revisão, seu desenvolvimento será
+retomado como produto independente, sem precisar acompanhar a estrutura ou o
+cronograma do livro.
 
 O domínio central inclui:
 
 - usuários;
 - listas de compras;
 - itens de listas;
-- compartilhamento e permissões (etapas futuras);
+- permissões por lista;
+- compartilhamento e gestão de membros (etapas futuras);
 - eventos e atualizações em tempo real via SSE (etapas futuras).
+
+## Estado Atual
+
+A implementação disponível cobre:
+
+- cadastro de usuários;
+- login com access token JWT e refresh token persistido;
+- renovação de access token e logout;
+- autenticação Bearer nas rotas protegidas;
+- criação, listagem e consulta de listas;
+- criação e atualização de itens;
+- autorização baseada nos papéis `owner`, `editor` e `viewer`;
+- persistência em PostgreSQL e migrations versionadas;
+- middleware de request ID, logging, recuperação de panic e CORS;
+- testes unitários e testes de integração dos repositórios SQL.
+
+O CRUD ainda não está completo e os fluxos de compartilhamento, anexos, SSE,
+observabilidade e preparação para produção permanecem pendentes.
+
+O inventário priorizado dessas lacunas está em
+[`docs/pendencias.md`](docs/pendencias.md).
 
 ## Documentação
 
 - Documento principal do projeto: docs/projeto.md
 - Documentação da API (Markdown): docs/api.md
 - API documentation (English): docs/api.en.md
-- Swagger/OpenAPI (login e cadastro): docs/swagger/openapi.yaml
+- Swagger/OpenAPI: docs/swagger/openapi.yaml
 - Guia de uso do Swagger: docs/swagger/README.md
 - Guia operacional para agentes de IA: AGENTS.md
 
@@ -43,6 +74,8 @@ Persistência planejada:
 - PostgreSQL;
 - database/sql;
 - migrations versionadas em migrations/.
+
+Esses três itens já fazem parte da implementação atual.
 
 Regra de banco de dados:
 

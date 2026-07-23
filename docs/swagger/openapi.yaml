@@ -3,9 +3,11 @@ info:
   title: GoList API
   version: 0.1.0
   description: |
-    Documentação inicial da API GoList com foco nos endpoints funcionais:
-    - cadastro de usuário
-    - login
+    Especificação parcial da API GoList.
+
+    Este arquivo cobre cadastro e os fluxos de autenticação. As rotas de listas
+    e itens já estão implementadas, mas seus contratos OpenAPI ainda estão
+    registrados como pendência em docs/pendencias.md.
 
 servers:
   - url: http://localhost:{port}

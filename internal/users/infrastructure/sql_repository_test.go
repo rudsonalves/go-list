@@ -61,7 +61,7 @@ func TestUserStoreCreate(t *testing.T) {
 			WillReturnRows(sqlmock.NewRows([]string{"created_at", "updated_at"}).
 				AddRow(createdAt, updatedAt))
 
-		input := domain.CreateUseDTO{
+		input := domain.CreateUserDTO{
 			Name:         "Ada Lovelace",
 			Email:        "ada@example.com",
 			PasswordHash: "hashedpassword",
@@ -92,7 +92,7 @@ func TestUserStoreCreate(t *testing.T) {
 			WithArgs(sqlmock.AnyArg(), "Ada Lovelace", "ada@example.com", "hashedpassword").
 			WillReturnError(dbErr)
 
-		input := domain.CreateUseDTO{
+		input := domain.CreateUserDTO{
 			Name:         "Ada Lovelace",
 			Email:        "ada@example.com",
 			PasswordHash: "hashedpassword",

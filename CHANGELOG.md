@@ -1,5 +1,175 @@
 # Changelog
 
+## 2026/07/23 - vol-02/cap12b
+
+This update consolidates the GoList project documentation around its current implementation, formalizes its transition from a book-driven example to an independent product, removes obsolete placeholder handlers, corrects the user creation DTO name, and introduces database migrations to eliminate the legacy sessions table and require password hashes for all users.
+
+### 1. Updated the project overview in `README.md`
+
+* Reframed GoList as an independently evolving product with an HTTP API written in Go.
+* Clarified that the project originated alongside *Go - Essencial Volume 2* but now has its own architecture, lifecycle, and roadmap.
+* Documented the temporary development freeze for architectural review.
+* Added a summary of the currently implemented features:
+
+  * user registration;
+  * JWT authentication;
+  * persisted refresh tokens;
+  * token renewal and logout;
+  * protected Bearer routes;
+  * list and item operations;
+  * role-based authorization;
+  * PostgreSQL persistence;
+  * versioned migrations;
+  * HTTP middleware;
+  * unit and integration tests.
+* Explicitly identified incomplete CRUD operations and future work involving sharing, attachments, SSE, observability, and production hardening.
+* Updated the documentation references and clarified that PostgreSQL, `database/sql`, and versioned migrations are already part of the implementation.
+
+### 2. Removed obsolete placeholder handlers
+
+Removed the initial placeholder implementations that returned static text responses:
+
+* `cmd/users.go`;
+* `cmd/lists.go`;
+* `cmd/items.go`.
+
+These handlers had been superseded by the modular implementations under `internal/`.
+
+### 3. Removed obsolete placeholder handler tests
+
+Deleted `cmd/handlers_test.go`, which tested the removed static handlers and simulated response-writing failures.
+
+The current handlers are covered within their corresponding modules and transport-layer test suites.
+
+### 4. Corrected the user creation DTO name
+
+Renamed the incorrectly declared:
+
+```go
+CreateUseDTO
+```
+
+to:
+
+```go
+CreateUserDTO
+```
+
+The corrected type name was propagated through:
+
+* the user repository contract;
+* the user application service;
+* the SQL repository;
+* route test repositories;
+* authentication tests;
+* transport tests;
+* application tests;
+* SQL repository tests;
+* integration tests.
+
+This change fixes the naming error without altering the DTO structure or repository behavior.
+
+### 5. Reworked the Portuguese API documentation
+
+Updated `docs/api.md` to describe only the routes currently registered and operational.
+
+The document now includes:
+
+* base URL and JSON envelope conventions;
+* request ID behavior;
+* standardized error codes;
+* Bearer authentication requirements;
+* a table of implemented endpoints;
+* user registration behavior;
+* login, refresh, and logout flows;
+* list creation, listing, and retrieval;
+* item creation and update operations;
+* request and response examples;
+* current role permissions for `viewer`, `editor`, and `owner`;
+* known limitations of the current PATCH implementation;
+* the current divergence between implemented routes and the OpenAPI specification.
+
+### 6. Reworked the English API documentation
+
+Updated `docs/api.en.md` to mirror the current Portuguese API documentation.
+
+The English version now documents:
+
+* API conventions;
+* authentication requirements;
+* implemented endpoints;
+* principal request bodies;
+* refresh-token behavior;
+* list and item operations;
+* role-based permissions;
+* current OpenAPI coverage limitations.
+
+### 7. Expanded the project documentation
+
+Revised `docs/projeto.md` to reflect the current state and future direction of GoList.
+
+The document now:
+
+* defines GoList as an independent product;
+* separates its lifecycle into base formation and independent evolution;
+* explains the temporary architectural review period;
+* clarifies the relationship between the project and the book;
+* distinguishes the product vision from implemented HTTP behavior;
+* documents implemented and pending functionality;
+* updates domain descriptions to match the current authentication and persistence model;
+* distinguishes intended routes from routes currently available;
+* replaces future-tense architectural descriptions with the current modular monolith structure;
+* documents the existing `auth`, `users`, `lists`, and `items` modules;
+* describes the responsibilities of `bootstrap` and `shared`;
+* updates persistence decisions to reflect the current PostgreSQL implementation;
+* records UUIDs, migrations, repository tests, JWT authentication, and current authorization behavior as implemented decisions;
+* preserves attachments, events, SSE, and observability as roadmap items.
+
+### 8. Removed the previous pending-items document
+
+Deleted `docs/pendencias.md`, which previously described:
+
+* support for multiple CORS origins;
+* client application authentication using app tokens;
+* refresh-token rotation and reuse detection.
+
+References to the project backlog remain in the revised documentation and should be reconciled with the intended replacement or restoration of the pending-items inventory.
+
+### 9. Clarified the partial OpenAPI coverage
+
+Updated `docs/swagger/openapi.yaml` to state explicitly that the specification currently covers:
+
+* user registration;
+* authentication flows.
+
+The description also records that list and item routes are already implemented but still need to be added to the OpenAPI contract.
+
+### 10. Added a migration to remove the legacy sessions table
+
+Added migration `000007_drop_sessions`:
+
+* the up migration removes the obsolete `sessions` table;
+* the down migration recreates the table, its constraints, and indexes.
+
+This aligns the database schema with the persisted refresh-token authentication model.
+
+### 11. Required password hashes for all users
+
+Added migration `000008_require_user_password_hash`:
+
+* legacy users with a null `password_hash` receive the invalid bcrypt marker `!`;
+* the `users.password_hash` column becomes `NOT NULL`;
+* the rollback removes the `NOT NULL` constraint.
+
+This preserves legacy account records while preventing accounts without valid credentials from authenticating until a password-recovery flow is available.
+
+### Conclusion
+
+This update closes the initial placeholder phase of GoList and documents the project as it currently exists: a modular Go API with PostgreSQL persistence, JWT authentication, persisted refresh tokens, list and item operations, and role-based authorization.
+
+It also separates the product roadmap from the book’s structure, improves the accuracy of the API and architecture documentation, removes superseded code, fixes the user creation DTO naming error, and advances the database schema by removing legacy session storage and enforcing password credentials.
+
+
 ## 2026/07/23 - vol-02/cap12a
 
 This update removes the deprecated server-side session authentication implementation after the adoption of the JWT and refresh-token authentication flow.

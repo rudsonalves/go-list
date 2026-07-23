@@ -23,7 +23,7 @@ var _ domain.UserRepository = (*SQLUserRepository)(nil)
 
 func (s *SQLUserRepository) Create(
 	ctx context.Context,
-	input domain.CreateUseDTO,
+	input domain.CreateUserDTO,
 ) (domain.User, error) {
 	user := domain.User{
 		ID:           uuid.New(),
