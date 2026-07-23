@@ -1,5 +1,115 @@
 # Changelog
 
+## 2026/07/23 - vol-02/cap12a
+
+This update removes the deprecated server-side session authentication implementation after the adoption of the JWT and refresh-token authentication flow.
+
+The application bootstrap was also reorganized to make dependency initialization clearer, separating repositories, domain services, application services, HTTP handlers, and authentication middleware into logical groups.
+
+1. **cmd/main.go**
+
+   * Reorganized imports according to the application, domain, infrastructure, and transport layers.
+   * Refactored dependency initialization into a clearer sequence:
+
+     * password and token infrastructure;
+     * SQL repositories;
+     * domain authorization components;
+     * application services;
+     * HTTP handlers;
+     * authentication middleware.
+   * Preserved the existing JWT token service and refresh-token service configuration.
+   * Simplified the user service initialization by constructing it directly from the user repository and password hasher.
+   * Kept list and item authorization centralized through the membership-based authorizer.
+   * Improved the readability of the application composition root without changing the server startup behavior.
+
+2. **internal/auth/application/session_service.go**
+
+   * Removed the legacy `SessionService`.
+   * Removed session login based on randomly generated opaque tokens.
+   * Removed active-session validation and session revocation operations.
+   * Removed the dependency on the deprecated `SessionRepository` abstraction.
+
+3. **internal/auth/application/session_service_test.go**
+
+   * Removed tests for opaque session creation.
+   * Removed tests for credential authentication followed by persisted session generation.
+   * Removed tests for active-session validation and revocation.
+   * Removed the session-specific authentication and repository test doubles.
+
+4. **internal/auth/application/session_token.go**
+
+   * Removed random session-token generation using 32 cryptographically secure bytes.
+   * Removed Base64 URL encoding for opaque session tokens.
+   * Removed SHA-256 hashing of session tokens before persistence.
+
+5. **internal/auth/application/session_token_test.go**
+
+   * Removed tests covering session-token generation, encoding, randomness, and token length.
+   * Removed tests covering deterministic SHA-256 session-token hashing.
+
+6. **internal/auth/domain/session.go**
+
+   * Removed the legacy `Session` domain entity.
+   * Removed `CreateSessionDTO`.
+   * Removed the `SessionRepository` interface and its create, lookup, and revoke operations.
+
+7. **internal/auth/domain/errors.go**
+
+   * Removed the obsolete `ErrSessionNotFound` domain error.
+   * Retained the client authorization and invalid refresh-token errors used by the current authentication flow.
+
+8. **internal/auth/domain/errors_test.go**
+
+   * Removed assertions related to `ErrSessionNotFound`.
+   * Preserved validation of the remaining authentication domain errors.
+
+9. **internal/auth/infrastructure/session_repository.go**
+
+   * Removed `SQLSessionRepository`.
+   * Removed SQL persistence for opaque user sessions.
+   * Removed queries for:
+
+     * creating expiring sessions;
+     * finding active, non-revoked sessions;
+     * revoking sessions.
+   * Removed translation of missing database rows into `ErrSessionNotFound`.
+
+10. **internal/auth/infrastructure/session_repository_test.go**
+
+    * Removed SQL mock tests for session creation.
+    * Removed tests for active-session lookup and missing-session error translation.
+    * Removed tests for session revocation.
+    * Removed session repository test helpers and wrapped database error assertions.
+
+11. **internal/auth/transport/session_cookie.go**
+
+    * Removed creation of the `golist_session` HTTP cookie.
+    * Removed cookie configuration for expiration, `HttpOnly`, `Secure`, and `SameSite` attributes.
+    * Removed the helper used to clear the legacy session cookie.
+
+12. **internal/auth/transport/session_middleware.go**
+
+    * Removed cookie-based session authentication middleware.
+    * Removed the `SessionValidator` transport interface.
+    * Removed extraction and validation of the `golist_session` cookie.
+    * Removed session-based population of the authenticated-user request context.
+    * Removed session-specific unauthorized and internal-error response helpers.
+
+13. **internal/auth/transport/session_middleware_test.go**
+
+    * Removed tests for missing, empty, invalid, and valid session cookies.
+    * Removed tests for session repository failures during middleware execution.
+    * Removed the session validator test double.
+    * Removed tests for setting and clearing session cookies.
+    * Preserved tests for storing and retrieving `AuthenticatedUser` values from the request context.
+
+### Conclusion
+
+The legacy opaque-session and cookie-based authentication implementation has been removed from the application, including its application services, domain model, SQL repository, middleware, cookies, errors, and tests.
+
+Authentication is now consolidated around the existing JWT access-token and refresh-token architecture, while the application bootstrap presents a clearer and more maintainable dependency initialization structure.
+
+
 ## 2026/07/22 - vol-02/cap11k
 
 This change integrates the shopping list and item application layers into the HTTP server, replacing placeholder route handlers with transport handlers backed by concrete services and SQL repositories.
