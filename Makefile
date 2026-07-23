@@ -17,18 +17,11 @@ POSTGRES_SERVICE := postgres
 MODULE ?=
 NAME ?=
 MIGRATION_NAME ?=
-PR ?=
-BRANCH ?=
-
-COMMIT_MSG_FILE ?= $(HOME)/commit.md
-DIFF_FILE ?= $(HOME)/diff
 
 .PHONY: help setup env-check db-up db-down db-status db-logs db-shell db-reset \
 	db-setup mod-init tidy fmt vet lint test test-integration test-race build run \
 	clean check migrate migrate-up migrate-down migrate-version migrate-create \
-	migration-create swagger-up swagger-down swagger-logs \
-	commit diff push pull gitlog pullmain gh-pr-create gh-pr-view gh-pr-checkout \
-	dev stag prod
+	migration-create swagger-up swagger-down swagger-logs dev stag prod
 
 help: ## Show available targets and common variables
 	@awk 'BEGIN {FS = ":.*##"; printf "\nTargets:\n"} /^[a-zA-Z0-9_.-]+:.*##/ { printf "  %-18s %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
@@ -219,69 +212,3 @@ swagger-down: env-check ## Stop and remove the Swagger UI container
 
 swagger-logs: env-check ## Follow Swagger UI logs
 	@$(COMPOSE) logs -f swagger-ui
-
-# Git and workflow
-commit: ## Commit using the file defined in COMMIT_MSG_FILE
-	@if [ ! -f "$(COMMIT_MSG_FILE)" ]; then \
-		echo "Error: commit message file not found: $(COMMIT_MSG_FILE)"; \
-		exit 1; \
-	fi
-	@git add .
-	@git commit -F "$(COMMIT_MSG_FILE)"
-
-diff: ## Save the staged diff to DIFF_FILE and show its line count
-	@git add .
-	@git diff --cached > "$(DIFF_FILE)"
-	@wc -l "$(DIFF_FILE)"
-
-push: ## Push the current branch or BRANCH=branch-name
-	@branch=$${BRANCH:-$${branch:-$$(git branch --show-current)}}; \
-	if [ -z "$$branch" ]; then \
-		echo "Branch not found"; \
-		exit 1; \
-	fi; \
-	git push origin $$branch
-
-pull: ## Pull the current branch or BRANCH=branch-name
-	@branch=$${BRANCH:-$${branch:-$$(git branch --show-current)}}; \
-	if [ -z "$$branch" ]; then \
-		echo "Branch not found"; \
-		exit 1; \
-	fi; \
-	git pull origin $$branch
-
-gitlog: ## Show the Git history in one-line format
-	@git log --oneline
-
-pullmain: ## Update the local main branch from origin/main
-	@git checkout main && git pull origin main
-
-gh-pr-create: ## Create a PR from the current branch using gh
-	@if ! command -v gh >/dev/null 2>&1; then \
-		echo "Error: gh CLI not found. Install: https://cli.github.com/"; \
-		exit 1; \
-	fi
-	@branch=$${BRANCH:-$${branch:-$$(git branch --show-current)}}; \
-	if [ -z "$$branch" ]; then \
-		echo "Branch not found"; \
-		exit 1; \
-	fi; \
-	gh pr create --fill --base main --head $$branch
-
-gh-pr-view: ## Open the current branch PR in the browser using gh
-	@if ! command -v gh >/dev/null 2>&1; then \
-		echo "Error: gh CLI not found. Install: https://cli.github.com/"; \
-		exit 1; \
-	fi
-	@gh pr view --web
-
-gh-pr-checkout: ## Check out a PR (usage: make gh-pr-checkout PR=123)
-	@if ! command -v gh >/dev/null 2>&1; then \
-		echo "Error: gh CLI not found. Install: https://cli.github.com/"; \
-		exit 1; \
-	fi
-	@if [ -z "$(PR)" ]; then \
-		echo "Error: PR is required. Example: make gh-pr-checkout PR=123"; \
-		exit 1; \
-	fi
-	@gh pr checkout $(PR)

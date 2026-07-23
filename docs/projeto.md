@@ -88,7 +88,7 @@ Estão implementados:
 
 * cadastro, login, renovação de access token e logout;
 * access token JWT e refresh token opaco persistido;
-* criação, listagem e consulta de listas;
+* criação, listagem, consulta, atualização e remoção de listas;
 * criação e atualização de itens;
 * autorização interna pelos papéis `owner`, `editor` e `viewer`;
 * persistência PostgreSQL, migrations e testes automatizados;
@@ -96,7 +96,7 @@ Estão implementados:
 
 Ainda não estão completos:
 
-* CRUD de usuários, listas e itens;
+* operações de usuários e itens;
 * endpoints de membros e compartilhamento;
 * upload de imagens, eventos e SSE;
 * logging estruturado, métricas e health checks;

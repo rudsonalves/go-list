@@ -69,6 +69,43 @@ func TestNewServer(t *testing.T) {
 	}
 }
 
+func TestServe(t *testing.T) {
+	t.Run("returns nil after normal server close", func(t *testing.T) {
+		server := stubHTTPServer{err: http.ErrServerClosed}
+		if err := serve(server); err != nil {
+			t.Fatalf("serve() error = %v, want nil", err)
+		}
+	})
+
+	t.Run("returns nil when server stops without error", func(t *testing.T) {
+		if err := serve(stubHTTPServer{}); err != nil {
+			t.Fatalf("serve() error = %v, want nil", err)
+		}
+	})
+
+	t.Run("wraps unexpected server error", func(t *testing.T) {
+		cause := errors.New("listener failed")
+		err := serve(stubHTTPServer{err: cause})
+		if !errors.Is(err, cause) {
+			t.Fatalf("serve() error = %v, want wrapped %v", err, cause)
+		}
+		if !strings.Contains(err.Error(), "serve HTTP") {
+			t.Fatalf(
+				"serve() error = %q, want server context",
+				err,
+			)
+		}
+	})
+}
+
+type stubHTTPServer struct {
+	err error
+}
+
+func (s stubHTTPServer) ListenAndServe() error {
+	return s.err
+}
+
 func TestNewMiddlewareAppliesCommonMiddleware(t *testing.T) {
 	t.Parallel()
 

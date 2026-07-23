@@ -18,6 +18,17 @@ type ListRepository interface {
 		id uuid.UUID,
 	) (ShoppingList, error)
 
+	Update(
+		ctx context.Context,
+		id uuid.UUID,
+		name string,
+	) (ShoppingList, error)
+
+	Delete(
+		ctx context.Context,
+		id uuid.UUID,
+	) error
+
 	ListByMember(
 		ctx context.Context,
 		userID uuid.UUID,

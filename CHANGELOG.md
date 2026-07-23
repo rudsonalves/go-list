@@ -1,5 +1,80 @@
 # Changelog
 
+## 2026/07/23 - upgrade/list-patch-delete
+
+This change completes the shopping-list CRUD by adding authenticated, owner-only update and deletion operations across the application, transport, persistence, routing, and API documentation layers.
+
+It also improves server error handling and testability, expands automated coverage, updates project documentation and backlog status, and removes obsolete repository workflow guidance and Makefile helpers.
+
+1. **`internal/lists/application`**
+
+   * Added partial list updates through `UpdateListInput`, including no-op handling when the name is omitted.
+   * Added list deletion with owner authorization.
+   * Centralized list-name trimming and validation for both creation and updates.
+   * Extracted shared list lookup and not-found error translation.
+   * Added comprehensive tests for authorization, validation, normalization, repository errors, missing lists, no-op updates, and deletion behavior.
+
+2. **`internal/lists/domain/repository.go` and `internal/lists/infrastructure`**
+
+   * Extended the list repository contract with update and delete operations.
+   * Implemented PostgreSQL-backed list updates with refreshed timestamps and returned list state.
+   * Implemented deletion with affected-row verification and not-found handling.
+   * Added repository tests covering successful mutations, missing records, query and scan failures, execution errors, and affected-row errors.
+
+3. **`internal/lists/transport`**
+
+   * Added HTTP handlers for `PATCH /lists/{id}` and `DELETE /lists/{id}`.
+   * Added partial-update request parsing that distinguishes omitted names from `null`, non-string values, and valid strings.
+   * Added UUID validation, authenticated-user propagation, validation errors, data-envelope responses, and `204 No Content` deletion responses.
+   * Expanded handler tests across successful requests, malformed bodies, invalid identifiers, missing authentication, validation failures, no-op updates, and forwarded service errors.
+
+4. **`cmd/register_routes.go` and `cmd/list_routes_test.go`**
+
+   * Registered protected PATCH and DELETE routes for individual lists.
+   * Added route-level tests confirming both endpoints reject unauthenticated requests and invoke the correct service operation for authenticated users.
+
+5. **`cmd/main.go` and `cmd/main_test.go`**
+
+   * Refactored application startup into a testable `run` function that returns contextual initialization errors.
+   * Added explicit database-close error logging.
+   * Extracted HTTP serving behind an interface and treated `http.ErrServerClosed` as a normal shutdown condition.
+   * Added tests for normal shutdown, error-free termination, and unexpected server failures.
+
+6. **`internal/integration/sql_repositories_test.go`**
+
+   * Updated user fixtures to satisfy the required password-hash constraint.
+   * Changed the list cascade test to exercise the SQL list repository deletion method and verify the deleted list is no longer found.
+   * Updated refresh-token test timing to use the current UTC time.
+
+7. **`docs/swagger/openapi.yaml`**
+
+   * Expanded the OpenAPI specification to cover list creation, listing, retrieval, partial update, and deletion.
+   * Added bearer authentication, list identifiers, request schemas, list representations, collection responses, and documented error outcomes.
+   * Updated the specification scope to identify item contracts as the remaining documentation gap.
+
+8. **`README.md`, `docs/api.md`, `docs/api.en.md`, and `docs/projeto.md`**
+
+   * Updated the documented feature set to mark list CRUD as complete.
+   * Documented PATCH validation and no-op semantics, owner-only authorization, DELETE behavior, response statuses, and referential deletion of items and memberships.
+   * Clarified that user and item operations remain partial and synchronized the stated OpenAPI coverage.
+
+9. **`docs/pendencias.md`**
+
+   * Added a prioritized technical and functional backlog covering security, HTTP robustness, health checks, item operations, sharing, OpenAPI synchronization, CORS, account management, observability, client authentication, attachments, and events.
+   * Recorded list CRUD and legacy schema cleanup as completed while identifying the remaining operational and product work.
+
+10. **Project workflow files**
+
+   * Removed the obsolete `AGENTS.md` project guidance and its README reference.
+   * Removed Git, commit, diff, push, pull, and pull-request workflow targets and variables from the `Makefile`.
+   * Added `.commit/` to `.gitignore`.
+
+### Conclusion
+
+The change set delivers complete, authenticated shopping-list CRUD with owner-restricted mutation behavior and PostgreSQL persistence. Validation, error translation, route protection, and cascade behavior are covered across unit, route, repository, and integration tests.
+
+The API and project documentation now reflect the implemented behavior, while startup handling and the new backlog provide a clearer foundation for the remaining operational and product work.
+
 ## 2026/07/23 - vol-02/cap12b
 
 This update consolidates the GoList project documentation around its current implementation, formalizes its transition from a book-driven example to an independent product, removes obsolete placeholder handlers, corrects the user creation DTO name, and introduces database migrations to eliminate the legacy sessions table and require password hashes for all users.

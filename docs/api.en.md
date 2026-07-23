@@ -24,6 +24,8 @@ Protected routes require `Authorization: Bearer <access_token>`.
 | GET | `/lists` | Bearer | List the current user's lists |
 | POST | `/lists` | Bearer | Create a list |
 | GET | `/lists/{id}` | Bearer | Read an accessible list |
+| PATCH | `/lists/{id}` | Bearer | Update a list |
+| DELETE | `/lists/{id}` | Bearer | Delete a list |
 | POST | `/lists/{id}/items` | Bearer | Add an item |
 | PATCH | `/items/{id}` | Bearer | Update an item |
 
@@ -75,6 +77,27 @@ the refresh token. Logout returns `204 No Content` and is idempotent.
 
 The authenticated user becomes the list owner.
 
+### Update a list
+
+`PATCH /lists/{id}` requires the `owner` role and accepts:
+
+```json
+{
+  "name": "Monthly groceries"
+}
+```
+
+The field is optional. An empty object leaves the list unchanged. When
+provided, `name` must be a non-empty string and surrounding whitespace is
+removed. `null`, non-string values, and blank names return `400 Bad Request`.
+Success returns `200 OK` with the current list.
+
+### Delete a list
+
+`DELETE /lists/{id}` requires the `owner` role and returns
+`204 No Content`. Related items and memberships are deleted through database
+referential integrity.
+
 ### Create an item
 
 ```json
@@ -108,13 +131,13 @@ three editable fields; partial PATCH semantics are still pending definition.
 | `editor` | Yes | Yes | No |
 | `owner` | Yes | Yes | Yes |
 
-Some permissions are already represented in the domain even though their HTTP
-endpoints have not been implemented yet.
+List update and deletion are available only to owners.
 
 ## OpenAPI
 
 - Specification: `docs/swagger/openapi.yaml`
 - Local UI: `make swagger-up ENV=dev`
 
-The OpenAPI file covers authentication but still needs list and item contracts.
-That known divergence is tracked in `docs/pendencias.md`.
+The OpenAPI file covers registration, authentication, and lists. Item
+contracts still need to be added; that known divergence is tracked in
+`docs/pendencias.md`.

@@ -295,6 +295,292 @@ func TestListStoreFindByID(t *testing.T) {
 	})
 }
 
+func TestListStoreUpdate(t *testing.T) {
+	id := uuid.MustParse("e8069794-b29e-4480-9244-3c0515ffb67e")
+	const name = "Monthly groceries"
+	createdAt := time.Unix(10, 0).UTC()
+	updatedAt := time.Unix(20, 0).UTC()
+	updateListQuery := regexp.QuoteMeta(`
+		UPDATE shopping_lists
+		SET name = $2, updated_at = NOW()
+		WHERE id = $1
+		RETURNING id, name, created_at, updated_at
+	`)
+
+	t.Run("updates list successfully", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatalf("sqlmock.New() unexpected error: %v", err)
+		}
+		defer db.Close()
+
+		store := &SQLListRepository{db: db}
+
+		mock.ExpectQuery(updateListQuery).
+			WithArgs(id, name).
+			WillReturnRows(
+				sqlmock.NewRows([]string{"id", "name", "created_at", "updated_at"}).
+					AddRow(id, name, createdAt, updatedAt),
+			)
+
+		list, err := store.Update(context.Background(), id, name)
+		if err != nil {
+			t.Fatalf("Update() unexpected error: %v", err)
+		}
+		if list.ID != id ||
+			list.Name != name ||
+			!list.CreatedAt.Equal(createdAt) ||
+			!list.UpdatedAt.Equal(updatedAt) {
+			t.Fatalf("Update() list = %#v", list)
+		}
+
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("unmet sqlmock expectations: %v", err)
+		}
+	})
+
+	t.Run("returns domain error when list is not found", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatalf("sqlmock.New() unexpected error: %v", err)
+		}
+		defer db.Close()
+
+		store := &SQLListRepository{db: db}
+
+		mock.ExpectQuery(updateListQuery).
+			WithArgs(id, name).
+			WillReturnError(sql.ErrNoRows)
+
+		list, err := store.Update(context.Background(), id, name)
+		if !errors.Is(err, domain.ErrListNotFound) {
+			t.Fatalf(
+				"Update() error = %v, want %v",
+				err,
+				domain.ErrListNotFound,
+			)
+		}
+		if list.ID != uuid.Nil {
+			t.Fatalf("Update() list = %#v, want empty list", list)
+		}
+
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("unmet sqlmock expectations: %v", err)
+		}
+	})
+
+	t.Run("wraps database execution error", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatalf("sqlmock.New() unexpected error: %v", err)
+		}
+		defer db.Close()
+
+		store := &SQLListRepository{db: db}
+
+		mock.ExpectQuery(updateListQuery).
+			WithArgs(id, name).
+			WillReturnError(errors.New("update failed"))
+
+		list, err := store.Update(context.Background(), id, name)
+		if err == nil {
+			t.Fatal("Update() expected error, got nil")
+		}
+		if errors.Is(err, domain.ErrListNotFound) {
+			t.Fatalf(
+				"Update() error = %v, should not map to domain.ErrListNotFound",
+				err,
+			)
+		}
+		if got := err.Error(); !strings.Contains(
+			got,
+			"update list "+id.String()+": access lists: update failed",
+		) {
+			t.Fatalf("error = %q, want wrapped update error", got)
+		}
+		if list.ID != uuid.Nil {
+			t.Fatalf("Update() list = %#v, want empty list", list)
+		}
+
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("unmet sqlmock expectations: %v", err)
+		}
+	})
+
+	t.Run("wraps returned row scan error", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatalf("sqlmock.New() unexpected error: %v", err)
+		}
+		defer db.Close()
+
+		store := &SQLListRepository{db: db}
+
+		mock.ExpectQuery(updateListQuery).
+			WithArgs(id, name).
+			WillReturnRows(
+				sqlmock.NewRows([]string{"id", "name", "created_at", "updated_at"}).
+					AddRow("not-a-uuid", name, createdAt, updatedAt),
+			)
+
+		list, err := store.Update(context.Background(), id, name)
+		if err == nil {
+			t.Fatal("Update() expected error, got nil")
+		}
+		if errors.Is(err, domain.ErrListNotFound) {
+			t.Fatalf(
+				"Update() error = %v, should not map to domain.ErrListNotFound",
+				err,
+			)
+		}
+		if got := err.Error(); !strings.Contains(
+			got,
+			"update list "+id.String()+": access lists:",
+		) {
+			t.Fatalf("error = %q, want wrapped scan error", got)
+		}
+		if list.ID != uuid.Nil {
+			t.Fatalf("Update() list = %#v, want empty list", list)
+		}
+
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("unmet sqlmock expectations: %v", err)
+		}
+	})
+}
+
+func TestListStoreDelete(t *testing.T) {
+	id := uuid.MustParse("3833342f-ffcf-4394-a5ff-156fe941ab71")
+	deleteListQuery := regexp.QuoteMeta(`
+		DELETE FROM shopping_lists
+		WHERE id = $1
+	`)
+
+	t.Run("deletes list successfully", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatalf("sqlmock.New() unexpected error: %v", err)
+		}
+		defer db.Close()
+
+		store := &SQLListRepository{db: db}
+
+		mock.ExpectExec(deleteListQuery).
+			WithArgs(id).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+
+		if err := store.Delete(
+			context.Background(),
+			id,
+		); err != nil {
+			t.Fatalf("Delete() unexpected error: %v", err)
+		}
+
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("unmet sqlmock expectations: %v", err)
+		}
+	})
+
+	t.Run("returns domain error when list is not found", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatalf("sqlmock.New() unexpected error: %v", err)
+		}
+		defer db.Close()
+
+		store := &SQLListRepository{db: db}
+
+		mock.ExpectExec(deleteListQuery).
+			WithArgs(id).
+			WillReturnResult(sqlmock.NewResult(0, 0))
+
+		err = store.Delete(context.Background(), id)
+		if !errors.Is(err, domain.ErrListNotFound) {
+			t.Fatalf(
+				"Delete() error = %v, want %v",
+				err,
+				domain.ErrListNotFound,
+			)
+		}
+
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("unmet sqlmock expectations: %v", err)
+		}
+	})
+
+	t.Run("wraps database execution error", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatalf("sqlmock.New() unexpected error: %v", err)
+		}
+		defer db.Close()
+
+		store := &SQLListRepository{db: db}
+		cause := errors.New("delete failed")
+
+		mock.ExpectExec(deleteListQuery).
+			WithArgs(id).
+			WillReturnError(cause)
+
+		err = store.Delete(context.Background(), id)
+		if !errors.Is(err, cause) {
+			t.Fatalf(
+				"Delete() error = %v, want wrapped %v",
+				err,
+				cause,
+			)
+		}
+		if got := err.Error(); !strings.Contains(
+			got,
+			"delete list "+id.String()+": access lists: delete failed",
+		) {
+			t.Fatalf("error = %q, want wrapped delete error", got)
+		}
+
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("unmet sqlmock expectations: %v", err)
+		}
+	})
+
+	t.Run("wraps rows affected error", func(t *testing.T) {
+		db, mock, err := sqlmock.New()
+		if err != nil {
+			t.Fatalf("sqlmock.New() unexpected error: %v", err)
+		}
+		defer db.Close()
+
+		store := &SQLListRepository{db: db}
+		cause := errors.New("result unavailable")
+
+		mock.ExpectExec(deleteListQuery).
+			WithArgs(id).
+			WillReturnResult(sqlmock.NewErrorResult(cause))
+
+		err = store.Delete(context.Background(), id)
+		if !errors.Is(err, cause) {
+			t.Fatalf(
+				"Delete() error = %v, want wrapped %v",
+				err,
+				cause,
+			)
+		}
+		if got := err.Error(); !strings.Contains(
+			got,
+			"check rows affected for list "+id.String()+
+				": access lists: result unavailable",
+		) {
+			t.Fatalf(
+				"error = %q, want wrapped rows affected error",
+				got,
+			)
+		}
+
+		if err := mock.ExpectationsWereMet(); err != nil {
+			t.Fatalf("unmet sqlmock expectations: %v", err)
+		}
+	})
+}
+
 func TestListStoreListByMember(t *testing.T) {
 	listByMemberQuery := regexp.QuoteMeta(`
 	SELECT l.id, l.name, l.created_at, l.updated_at

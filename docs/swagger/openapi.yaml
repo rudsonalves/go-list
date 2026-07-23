@@ -3,11 +3,10 @@ info:
   title: GoList API
   version: 0.1.0
   description: |
-    Especificação parcial da API GoList.
+    Especificação da API GoList.
 
-    Este arquivo cobre cadastro e os fluxos de autenticação. As rotas de listas
-    e itens já estão implementadas, mas seus contratos OpenAPI ainda estão
-    registrados como pendência em docs/pendencias.md.
+    Este arquivo cobre cadastro, autenticação e listas. Os contratos de itens
+    ainda estão registrados como pendência em docs/pendencias.md.
 
 servers:
   - url: http://localhost:{port}
@@ -21,6 +20,8 @@ tags:
     description: Operações de usuários
   - name: Auth
     description: Autenticação
+  - name: Lists
+    description: Operações de listas de compras
 
 paths:
   /users:
@@ -284,7 +285,215 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /lists:
+    get:
+      tags:
+        - Lists
+      summary: Listar listas
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Listas das quais o usuário autenticado é membro
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListCollectionResponse"
+        "401":
+          description: Access token ausente, inválido ou expirado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Erro interno do servidor
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - Lists
+      summary: Criar lista
+      description: Cria uma lista e registra o usuário autenticado como owner.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateListRequest"
+      responses:
+        "201":
+          description: Lista criada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListResponse"
+        "400":
+          description: Corpo inválido ou nome em branco
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Access token ausente, inválido ou expirado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Erro interno do servidor
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /lists/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ListID"
+    get:
+      tags:
+        - Lists
+      summary: Consultar lista
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Lista encontrada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListResponse"
+        "400":
+          description: Identificador inválido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Access token ausente, inválido ou expirado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Usuário sem permissão para acessar a lista
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Lista não encontrada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Erro interno do servidor
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    patch:
+      tags:
+        - Lists
+      summary: Atualizar lista
+      description: Atualiza parcialmente uma lista. Somente o owner pode executar esta operação.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateListRequest"
+      responses:
+        "200":
+          description: Estado atual da lista
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListResponse"
+        "400":
+          description: Corpo, identificador ou nome inválido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Access token ausente, inválido ou expirado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Usuário não é owner da lista
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Lista não encontrada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Erro interno do servidor
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - Lists
+      summary: Remover lista
+      description: Remove a lista, seus itens e memberships. Somente o owner pode executar esta operação.
+      security:
+        - bearerAuth: []
+      responses:
+        "204":
+          description: Lista removida
+        "400":
+          description: Identificador inválido
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          description: Access token ausente, inválido ou expirado
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Usuário não é owner da lista
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Lista não encontrada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: Erro interno do servidor
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
   parameters:
     XRequestID:
       name: X-Request-ID
@@ -293,6 +502,15 @@ components:
       description: Identificador da requisição. Se não enviado, a API gera automaticamente.
       schema:
         type: string
+
+    ListID:
+      name: id
+      in: path
+      required: true
+      description: Identificador da lista.
+      schema:
+        type: string
+        format: uuid
 
   headers:
     XRequestID:
@@ -422,6 +640,60 @@ components:
               type: integer
               format: int64
               minimum: 0
+
+    CreateListRequest:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          minLength: 1
+
+    UpdateListRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+
+    ShoppingList:
+      type: object
+      required:
+        - id
+        - name
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    ListResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          $ref: "#/components/schemas/ShoppingList"
+
+    ListCollectionResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/ShoppingList"
 
     ErrorResponse:
       type: object
