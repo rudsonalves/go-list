@@ -38,6 +38,8 @@ não permitida para o papel do membro resulta em `403 Forbidden`.
 | GET | `/lists` | Bearer | Lista as listas do usuário |
 | POST | `/lists` | Bearer | Cria lista com o usuário como owner |
 | GET | `/lists/{id}` | Bearer | Consulta lista acessível |
+| PATCH | `/lists/{id}` | Bearer | Atualiza uma lista |
+| DELETE | `/lists/{id}` | Bearer | Remove uma lista |
 | POST | `/lists/{id}/items` | Bearer | Adiciona item |
 | PATCH | `/items/{id}` | Bearer | Atualiza item |
 
@@ -134,6 +136,32 @@ Resposta de lista:
 }
 ```
 
+### `PATCH /lists/{id}`
+
+Requer o papel `owner`. Atualiza parcialmente a lista:
+
+```json
+{
+  "name": "Compras do mês"
+}
+```
+
+O nome é opcional. Um corpo `{}` não altera a lista e devolve seu estado
+atual. Quando presente, `name` deve ser uma string não vazia; espaços nas
+extremidades são removidos. `null`, tipos diferentes de string e nomes em
+branco retornam `400 Bad Request` com detalhes de validação.
+
+Retorna `200 OK` com a lista atualizada. Lista inexistente retorna
+`404 Not Found`; usuário sem permissão retorna `403 Forbidden`.
+
+### `DELETE /lists/{id}`
+
+Requer o papel `owner` e retorna `204 No Content`. A remoção também exclui, por
+integridade referencial, os itens e memberships associados à lista.
+
+Lista inexistente retorna `404 Not Found`; usuário sem permissão retorna
+`403 Forbidden`.
+
 ## Itens
 
 ### `POST /lists/{id}/items`
@@ -188,13 +216,13 @@ Resposta de item:
 | `editor` | Sim | Sim | Não |
 | `owner` | Sim | Sim | Sim |
 
-As permissões de remoção e alteração de lista já estão modeladas, mas os
-respectivos endpoints ainda não foram implementados.
+As operações de alteração e remoção de listas estão disponíveis somente para o
+papel `owner`.
 
 ## Swagger/OpenAPI
 
 - Especificação: `docs/swagger/openapi.yaml`
 - Execução local: `make swagger-up ENV=dev`
 
-O OpenAPI documenta autenticação, mas ainda precisa ser ampliado com os
-contratos de listas e itens; essa divergência está registrada no backlog.
+O OpenAPI documenta cadastro, autenticação e listas. Os contratos de itens
+ainda precisam ser acrescentados; essa divergência está registrada no backlog.

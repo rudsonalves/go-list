@@ -32,15 +32,16 @@ A implementação disponível cobre:
 - login com access token JWT e refresh token persistido;
 - renovação de access token e logout;
 - autenticação Bearer nas rotas protegidas;
-- criação, listagem e consulta de listas;
+- criação, listagem, consulta, atualização e remoção de listas;
 - criação e atualização de itens;
 - autorização baseada nos papéis `owner`, `editor` e `viewer`;
 - persistência em PostgreSQL e migrations versionadas;
 - middleware de request ID, logging, recuperação de panic e CORS;
 - testes unitários e testes de integração dos repositórios SQL.
 
-O CRUD ainda não está completo e os fluxos de compartilhamento, anexos, SSE,
-observabilidade e preparação para produção permanecem pendentes.
+O CRUD de listas está completo. As operações de usuários e itens ainda são
+parciais, e os fluxos de compartilhamento, anexos, SSE, observabilidade e
+preparação para produção permanecem pendentes.
 
 O inventário priorizado dessas lacunas está em
 [`docs/pendencias.md`](docs/pendencias.md).
@@ -52,7 +53,6 @@ O inventário priorizado dessas lacunas está em
 - API documentation (English): docs/api.en.md
 - Swagger/OpenAPI: docs/swagger/openapi.yaml
 - Guia de uso do Swagger: docs/swagger/README.md
-- Guia operacional para agentes de IA: AGENTS.md
 
 ## Direção Arquitetural
 
@@ -69,13 +69,11 @@ Módulos iniciais priorizados:
 - lists;
 - items.
 
-Persistência planejada:
+Persistência:
 
 - PostgreSQL;
 - database/sql;
 - migrations versionadas em migrations/.
-
-Esses três itens já fazem parte da implementação atual.
 
 Regra de banco de dados:
 

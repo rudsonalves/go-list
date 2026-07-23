@@ -150,8 +150,8 @@ func TestPostgreSQLConstraints(t *testing.T) {
 	listID := uuid.New()
 
 	if _, err := db.ExecContext(ctx, `
-		INSERT INTO users (id, name, email)
-		VALUES ($1, 'Ada Lovelace', 'ada@example.test')
+		INSERT INTO users (id, name, email, password_hash)
+		VALUES ($1, 'Ada Lovelace', 'ada@example.test', 'test-password-hash')
 	`, userID); err != nil {
 		t.Fatalf("insert user fixture: %v", err)
 	}
@@ -178,20 +178,20 @@ func TestPostgreSQLConstraints(t *testing.T) {
 	}{
 		{
 			name: "user name cannot be blank",
-			query: `INSERT INTO users (id, name, email)
-				VALUES ($1, '   ', 'blank-name@example.test')`,
+			query: `INSERT INTO users (id, name, email, password_hash)
+				VALUES ($1, '   ', 'blank-name@example.test', 'test-password-hash')`,
 			args: []any{uuid.New()}, code: "23514", constraint: "users_name_not_blank",
 		},
 		{
 			name: "user email cannot be blank",
-			query: `INSERT INTO users (id, name, email)
-				VALUES ($1, 'Grace Hopper', '   ')`,
+			query: `INSERT INTO users (id, name, email, password_hash)
+				VALUES ($1, 'Grace Hopper', '   ', 'test-password-hash')`,
 			args: []any{uuid.New()}, code: "23514", constraint: "users_email_not_blank",
 		},
 		{
 			name: "user email must be unique",
-			query: `INSERT INTO users (id, name, email)
-				VALUES ($1, 'Other Ada', 'ada@example.test')`,
+			query: `INSERT INTO users (id, name, email, password_hash)
+				VALUES ($1, 'Other Ada', 'ada@example.test', 'test-password-hash')`,
 			args: []any{uuid.New()}, code: "23505", constraint: "users_email_unique",
 		},
 		{
@@ -267,6 +267,7 @@ func TestPostgreSQLConstraints(t *testing.T) {
 func TestDeletingListCascadesMembershipsAndItems(t *testing.T) {
 	db := openMigratedTestDatabase(t)
 	ctx := context.Background()
+	lists := listinfra.NewSQLListRepository(db)
 	userID := createUserFixture(t, db, "Ada Lovelace", "ada@example.test")
 	listID := uuid.New()
 	if _, err := db.ExecContext(ctx,
@@ -287,9 +288,11 @@ func TestDeletingListCascadesMembershipsAndItems(t *testing.T) {
 		t.Fatalf("insert item fixture: %v", err)
 	}
 
-	if _, err := db.ExecContext(ctx, "DELETE FROM shopping_lists WHERE id = $1", listID); err != nil {
+	if err := lists.Delete(ctx, listID); err != nil {
 		t.Fatalf("delete list: %v", err)
 	}
+	_, err := lists.FindByID(ctx, listID)
+	assertErrorIs(t, err, listdomain.ErrListNotFound)
 	assertRowCount(t, db, "memberships", "list_id", listID, 0)
 	assertRowCount(t, db, "shopping_items", "list_id", listID, 0)
 	assertRowCount(t, db, "users", "id", userID, 1)
@@ -300,7 +303,7 @@ func TestSQLRefreshTokenRepositoryFlow(t *testing.T) {
 	ctx := context.Background()
 	repository := authinfra.NewSQLRefreshTokenRepository(db)
 	userID := createUserFixture(t, db, "Ada Lovelace", "ada-refresh@example.test")
-	now := time.Date(2026, time.July, 22, 12, 0, 0, 0, time.UTC)
+	now := time.Now().UTC()
 
 	activeHash := []byte("active-refresh-token-hash")
 	if err := repository.Create(ctx, authdomain.CreateRefreshTokenDTO{
@@ -455,8 +458,8 @@ func createUserFixture(t *testing.T, db *sql.DB, name, email string) uuid.UUID {
 	t.Helper()
 	id := uuid.New()
 	if _, err := db.ExecContext(context.Background(),
-		"INSERT INTO users (id, name, email) VALUES ($1, $2, $3)",
-		id, name, email,
+		"INSERT INTO users (id, name, email, password_hash) VALUES ($1, $2, $3, $4)",
+		id, name, email, "test-password-hash",
 	); err != nil {
 		t.Fatalf("insert user fixture: %v", err)
 	}

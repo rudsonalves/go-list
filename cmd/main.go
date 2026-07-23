@@ -1,7 +1,10 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"log"
+	"net/http"
 	"os"
 
 	"golang.org/x/crypto/bcrypt"
@@ -27,21 +30,32 @@ import (
 )
 
 func main() {
-	options, err := bootstrap.ParseOptions(os.Args[1:])
+	if err := run(os.Args[1:]); err != nil {
+		log.Printf("application terminated: %v", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	options, err := bootstrap.ParseOptions(args)
 	if err != nil {
-		log.Fatalf("invalid flags: %v", err)
+		return fmt.Errorf("invalid flags: %w", err)
 	}
 
 	cfg, err := bootstrap.LoadConfig(options)
 	if err != nil {
-		log.Fatalf("invalid configuration: %v", err)
+		return fmt.Errorf("invalid configuration: %w", err)
 	}
 
 	db, err := openDatabase(cfg.Database)
 	if err != nil {
-		log.Fatalf("failed to connect to database: %v", err)
+		return fmt.Errorf("connect to database: %w", err)
 	}
-	defer db.Close()
+	defer func() {
+		if err := db.Close(); err != nil {
+			log.Printf("failed to close database: %v", err)
+		}
+	}()
 
 	if cfg.Debug {
 		log.Println("debug mode enabled")
@@ -59,7 +73,7 @@ func main() {
 		},
 	)
 	if err != nil {
-		log.Fatalf("failed to initialize token service: %v", err)
+		return fmt.Errorf("initialize token service: %w", err)
 	}
 
 	userRepository := usersinfra.NewSQLUserRepository(db)
@@ -103,7 +117,21 @@ func main() {
 		cfg.Environment,
 	)
 
-	if err := server.ListenAndServe(); err != nil {
-		log.Fatalf("server terminated with an error: %v", err)
+	return serve(server)
+}
+
+type httpServer interface {
+	ListenAndServe() error
+}
+
+func serve(server httpServer) error {
+	err := server.ListenAndServe()
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
 	}
+	if err != nil {
+		return fmt.Errorf("serve HTTP: %w", err)
+	}
+
+	return nil
 }

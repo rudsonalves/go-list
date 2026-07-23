@@ -77,6 +77,18 @@ func registerListRoutes(
 		handler.Get,
 		authentication.RequireUser,
 	)
+	registerProtected(
+		router,
+		"PATCH /lists/{id}",
+		handler.Update,
+		authentication.RequireUser,
+	)
+	registerProtected(
+		router,
+		"DELETE /lists/{id}",
+		handler.Delete,
+		authentication.RequireUser,
+	)
 }
 
 func registerItemRoutes(
