@@ -1,57 +1,49 @@
-# GoList API (Markdown)
+# GoList API
 
-Documentação funcional da API GoList com foco nos endpoints que estão operacionais no momento.
+Este documento descreve somente os endpoints registrados e operacionais na
+implementação atual. O produto-alvo está em `docs/projeto.md` e o backlog está
+em `docs/pendencias.md`.
 
-## Base URL
+## Base URL e formato
 
 - Local: `http://localhost:8080`
+- Requisições e respostas com corpo usam `application/json`.
+- Sucessos usam `{"data": ...}`.
+- Erros usam `{"error":{"code":"...","message":"..."}}`.
+- `X-Request-ID` é aceito na requisição e devolvido na resposta.
 
-## Endpoints cobertos
+Erros podem incluir `request_id` e uma lista `details` com violações por campo.
+Os códigos padronizados são `BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`,
+`NOT_FOUND`, `CONFLICT` e `INTERNAL_ERROR`.
 
-- `POST /users` - Criar usuário
-- `POST /auth/login` - Login
+## Autenticação
 
-## Padrão de resposta
+Rotas protegidas exigem:
 
-Sucesso:
-
-```json
-{
-  "data": {}
-}
+```http
+Authorization: Bearer <access_token>
 ```
 
-Erro:
+Token ausente, inválido ou expirado resulta em `401 Unauthorized`. Uma operação
+não permitida para o papel do membro resulta em `403 Forbidden`.
 
-```json
-{
-  "error": {
-    "code": "BAD_REQUEST",
-    "message": "mensagem de erro",
-    "request_id": "opcional",
-    "details": [
-      {
-        "field": "email",
-        "message": "invalid email format"
-      }
-    ]
-  }
-}
-```
+## Endpoints implementados
 
-## Request ID
+| Método | Rota | Autenticação | Resultado |
+| --- | --- | --- | --- |
+| POST | `/users` | Pública | Cadastra usuário |
+| POST | `/auth/login` | Pública | Emite access e refresh token |
+| POST | `/auth/refresh` | Pública | Emite novo access token |
+| POST | `/auth/logout` | Pública | Revoga refresh token |
+| GET | `/lists` | Bearer | Lista as listas do usuário |
+| POST | `/lists` | Bearer | Cria lista com o usuário como owner |
+| GET | `/lists/{id}` | Bearer | Consulta lista acessível |
+| POST | `/lists/{id}/items` | Bearer | Adiciona item |
+| PATCH | `/items/{id}` | Bearer | Atualiza item |
 
-- Header opcional de entrada: `X-Request-ID`
-- A API sempre responde com `X-Request-ID`
-- Em respostas de erro, o campo `error.request_id` pode ser retornado
+## Usuários
 
-## 1) Criar usuário
-
-`POST /users`
-
-Cria um novo usuário.
-
-### Body
+### `POST /users`
 
 ```json
 {
@@ -61,54 +53,12 @@ Cria um novo usuário.
 }
 ```
 
-### Regras de validação
+Validação: nome obrigatório, e-mail válido e senha entre 8 e 72 caracteres.
+Retorna `201 Created`. E-mail duplicado retorna `409 Conflict`.
 
-- `name`: obrigatório
-- `email`: obrigatório e formato válido
-- `password`: mínimo 8 e máximo 72 caracteres
+## Sessão
 
-### Resposta 201
-
-```json
-{
-  "data": {
-    "id": "9764ef1d-ae2e-4ba2-a92a-d81a7d4894aa",
-    "name": "Ada Lovelace",
-    "email": "ada@example.com"
-  }
-}
-```
-
-### Erros possíveis
-
-- `400 BAD_REQUEST`
-  - body JSON inválido (`invalid request body`)
-  - violação de validação (`invalid input` + `details`)
-- `409 CONFLICT`
-  - email já cadastrado (`email already exists`)
-- `500 INTERNAL_ERROR`
-  - erro interno (`Erro interno do servidor.`)
-
-### Exemplo curl
-
-```bash
-curl -i -X POST "http://localhost:8080/users" \
-  -H "Content-Type: application/json" \
-  -H "X-Request-ID: req-001" \
-  -d '{
-    "name": "Ada Lovelace",
-    "email": "ada@example.com",
-    "password": "secure123"
-  }'
-```
-
-## 2) Login
-
-`POST /auth/login`
-
-Autentica por email, senha e identificador de cliente e retorna os tokens de acesso e renovação.
-
-### Body
+### `POST /auth/login`
 
 ```json
 {
@@ -118,13 +68,7 @@ Autentica por email, senha e identificador de cliente e retorna os tokens de ace
 }
 ```
 
-### Campos
-
-- `email`: obrigatório
-- `password`: obrigatório
-- `client_id`: obrigatório — identificador do cliente configurado na API (ex.: `golist-mobile`, `golist-swagger`)
-
-### Resposta 200
+Retorna `200 OK`:
 
 ```json
 {
@@ -137,34 +81,9 @@ Autentica por email, senha e identificador de cliente e retorna os tokens de ace
 }
 ```
 
-### Erros possíveis
+Credenciais ou `client_id` inválidos retornam `401 Unauthorized`.
 
-- `400 BAD_REQUEST`
-  - body JSON inválido (`invalid request body`)
-- `401 UNAUTHORIZED`
-  - credenciais inválidas (`invalid email or password`)
-  - cliente não autorizado (`client not allowed`)
-  - header de resposta: `WWW-Authenticate: Bearer`
-- `500 INTERNAL_ERROR`
-  - erro interno (`Erro interno do servidor.`)
-
-### Exemplo curl
-
-```bash
-curl -i -X POST "http://localhost:8080/auth/login" \
-  -H "Content-Type: application/json" \
-  -d '{
-    "email": "ada@example.com",
-    "password": "secure123",
-    "client_id": "golist-swagger"
-  }'
-```
-
-## 3) Renovar autenticação
-
-`POST /auth/refresh`
-
-Recebe um refresh token ativo e devolve um novo access token.
+### `POST /auth/refresh`
 
 ```json
 {
@@ -172,44 +91,110 @@ Recebe um refresh token ativo e devolve um novo access token.
 }
 ```
 
-### Resposta 200
+Retorna um novo access token. O refresh token atual não é rotacionado.
+Token inexistente, expirado ou revogado retorna `401 Unauthorized`.
+
+### `POST /auth/logout`
+
+Recebe o mesmo corpo do refresh e retorna `204 No Content`. A revogação é
+idempotente.
+
+## Listas
+
+### `GET /lists`
+
+Retorna `200 OK` com todas as listas das quais o usuário autenticado é membro.
+
+### `POST /lists`
+
+```json
+{
+  "name": "Compras da semana"
+}
+```
+
+Retorna `201 Created`. A criação também registra o usuário autenticado como
+`owner`.
+
+### `GET /lists/{id}`
+
+Retorna `200 OK` para membros com permissão de leitura. ID inválido retorna
+`400 Bad Request`; ausência de permissão retorna `403 Forbidden`.
+
+Resposta de lista:
 
 ```json
 {
   "data": {
-    "access_token": "new.access.jwt.token",
-    "token_type": "Bearer",
-    "expires_in": 900
+    "id": "9764ef1d-ae2e-4ba2-a92a-d81a7d4894aa",
+    "name": "Compras da semana",
+    "created_at": "2026-07-23T12:00:00Z",
+    "updated_at": "2026-07-23T12:00:00Z"
   }
 }
 ```
 
-Refresh token inexistente, expirado ou revogado produz `401 UNAUTHORIZED`.
+## Itens
 
-## 4) Logout
+### `POST /lists/{id}/items`
 
-`POST /auth/logout`
-
-Revoga o refresh token apresentado e devolve `204 No Content`. A operação é idempotente.
+Requer papel `owner` ou `editor`.
 
 ```json
 {
-  "refresh_token": "opaque.refresh.token"
+  "description": "Café",
+  "quantity": 2
 }
 ```
 
-## Códigos de erro padrão
+Retorna `201 Created`; novos itens começam com status `pending`.
 
-- `BAD_REQUEST`
-- `UNAUTHORIZED`
-- `FORBIDDEN`
-- `NOT_FOUND`
-- `CONFLICT`
-- `INTERNAL_ERROR`
+### `PATCH /items/{id}`
+
+Requer papel `owner` ou `editor`.
+
+```json
+{
+  "description": "Café em grãos",
+  "quantity": 1,
+  "status": "purchased"
+}
+```
+
+Os status aceitos são `pending` e `purchased`. A implementação atual espera os
+três campos no corpo; a semântica de patch parcial ainda será definida.
+
+Resposta de item:
+
+```json
+{
+  "data": {
+    "id": "fdb179e5-d86b-4dc7-831f-37670425a321",
+    "list_id": "9764ef1d-ae2e-4ba2-a92a-d81a7d4894aa",
+    "description": "Café em grãos",
+    "quantity": 1,
+    "status": "purchased",
+    "created_at": "2026-07-23T12:00:00Z",
+    "updated_at": "2026-07-23T12:05:00Z"
+  }
+}
+```
+
+## Papéis e permissões atuais
+
+| Papel | Ler lista/item | Criar/alterar/remover item | Alterar/remover lista |
+| --- | --- | --- | --- |
+| `viewer` | Sim | Não | Não |
+| `editor` | Sim | Sim | Não |
+| `owner` | Sim | Sim | Sim |
+
+As permissões de remoção e alteração de lista já estão modeladas, mas os
+respectivos endpoints ainda não foram implementados.
 
 ## Swagger/OpenAPI
 
-Para documentação interativa:
+- Especificação: `docs/swagger/openapi.yaml`
+- Execução local: `make swagger-up ENV=dev`
 
-- Arquivo OpenAPI: `docs/swagger/openapi.yaml`
-- Guia Swagger: `docs/swagger/README.md`
+O OpenAPI documenta autenticação, mas ainda precisa ser ampliado com os
+contratos de listas e itens; essa divergência está registrada no backlog.

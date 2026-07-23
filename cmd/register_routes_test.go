@@ -256,7 +256,7 @@ type routeUserRepo struct{}
 
 func (s *routeUserRepo) Create(
 	_ context.Context,
-	_ userdomain.CreateUseDTO,
+	_ userdomain.CreateUserDTO,
 ) (userdomain.User, error) {
 	return userdomain.User{}, nil
 }

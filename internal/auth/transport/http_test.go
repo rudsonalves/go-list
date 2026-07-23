@@ -604,7 +604,7 @@ type loginUserRepository struct {
 
 func (r *loginUserRepository) Create(
 	_ context.Context,
-	_ userdomain.CreateUseDTO,
+	_ userdomain.CreateUserDTO,
 ) (userdomain.User, error) {
 	return userdomain.User{}, errors.New("not implemented")
 }

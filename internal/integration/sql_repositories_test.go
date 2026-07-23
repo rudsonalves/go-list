@@ -34,7 +34,7 @@ func TestSQLRepositoriesFlow(t *testing.T) {
 	memberships := listinfra.NewSQLMembershipRepository(db)
 	items := iteminfra.NewSQLItemRepository(db)
 
-	input := userdomain.CreateUseDTO{
+	input := userdomain.CreateUserDTO{
 		Name:         "Ada Lovelace",
 		Email:        "ada@example.test",
 		PasswordHash: "hashedpassword",

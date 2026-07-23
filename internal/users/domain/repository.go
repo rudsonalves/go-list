@@ -6,7 +6,7 @@ import (
 	"github.com/google/uuid"
 )
 
-type CreateUseDTO struct {
+type CreateUserDTO struct {
 	Name         string
 	Email        string
 	PasswordHash string
@@ -15,7 +15,7 @@ type CreateUseDTO struct {
 type UserRepository interface {
 	Create(
 		ctx context.Context,
-		input CreateUseDTO,
+		input CreateUserDTO,
 	) (User, error)
 
 	FindByID(

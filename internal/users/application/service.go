@@ -82,7 +82,7 @@ func (s *Service) Register(
 		return domain.User{}, err
 	}
 
-	user, err := s.users.Create(ctx, domain.CreateUseDTO{
+	user, err := s.users.Create(ctx, domain.CreateUserDTO{
 		Name:         name,
 		Email:        email,
 		PasswordHash: passwordHash,
