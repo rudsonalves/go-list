@@ -1,5 +1,37 @@
 # Changelog
 
+## 2026/08/10 - vol-2/cap13a
+
+This change adds the planning documentation for implementing a predictable HTTP server lifecycle and graceful shutdown flow. It defines the intended process-signal handling, configurable drainage timeout, forced-close fallback, and resource-release ordering.
+
+The documentation also provides an implementation checklist covering configuration, concurrency coordination, error preservation, deterministic testing, operational guidance, and final validation.
+
+1. **`docs/backlogs/001-ciclo-de-vida-do-servidor.md`**
+
+   * Added a P0 backlog for graceful HTTP server shutdown in response to `SIGINT` and `SIGTERM`.
+   * Defined a configurable `SHUTDOWN_TIMEOUT_SECONDS` value with a 10-second default and validation that rejects zero or negative durations.
+   * Specified the coordination between `ListenAndServe`, process-context cancellation, `Shutdown`, and the `Close` fallback.
+   * Established that the shutdown drainage context must remain independent from the canceled process context.
+   * Defined error normalization for expected server closure and preservation of shutdown, close, and serving failures.
+   * Documented the required ordering that keeps the PostgreSQL pool available until the HTTP server and active requests have finished.
+   * Added implementation stages, mandatory test scenarios, acceptance criteria, dependencies, operational impacts, and known risks.
+   * Recorded decisions for the default timeout, the 20-second production termination limit, additional-signal handling, and shutdown lifecycle logging.
+   * Clarified excluded concerns, including readiness checks, zero-downtime deployment, streaming connections, request timeouts, and migration strategy.
+
+2. **`docs/backlogs/001-ciclo-de-vida-do-servidor-tasks.md`**
+
+   * Added an execution checklist derived from the graceful-shutdown backlog decisions.
+   * Broke the work into ordered tasks for bootstrap configuration, process lifecycle context, server result normalization, graceful drainage, forced closure, composition-root integration, documentation, and final validation.
+   * Defined deterministic concurrency tests using controllable channels without real signals, network ports, sleeps, or timing-dependent behavior.
+   * Included test coverage for spontaneous server termination, cancellation, timeout expiration, forced closure, combined errors, lifecycle logs, and PostgreSQL resource ordering.
+   * Added environment-example updates and operational documentation requirements for internal and external shutdown limits.
+   * Established completion rules requiring implementation tasks and their nearby tests to be completed together.
+   * Added final checks for formatting, targeted tests, race detection, dependency changes, migrations, HTTP contract stability, and backlog closure.
+
+### Conclusion
+
+The change set provides an implementation-ready specification and task plan for graceful server shutdown. It establishes the expected runtime behavior, failure semantics, resource lifecycle, testing strategy, and operational limits without changing application code or the HTTP contract.
+
 ## 2026/07/23 - upgrade/list-patch-delete
 
 This change completes the shopping-list CRUD by adding authenticated, owner-only update and deletion operations across the application, transport, persistence, routing, and API documentation layers.
