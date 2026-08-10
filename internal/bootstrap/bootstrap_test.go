@@ -164,6 +164,7 @@ var loadConfigEnvKeys = []string{
 	"APP_ENV",
 	"PORT",
 	"READ_TIMEOUT_SECONDS",
+	"SHUTDOWN_TIMEOUT_SECONDS",
 	"ALLOWED_ORIGIN",
 	"DEBUG",
 	"DATABASE_URL",
@@ -291,6 +292,85 @@ func TestLoadConfig(t *testing.T) {
 		}
 		if !strings.Contains(err.Error(), "READ_TIMEOUT_SECONDS must be an integer") {
 			t.Errorf("error = %q, want read timeout integer validation", err)
+		}
+	})
+
+	t.Run("loads shutdown timeout when explicitly configured", func(t *testing.T) {
+		clearLoadConfigEnv(t)
+		envFile := writeEnvironmentFile(
+			t,
+			"APP_ENV=dev\nDATABASE_URL=postgres://golist:secret@localhost:5432/golist\nSHUTDOWN_TIMEOUT_SECONDS=25\n",
+		)
+
+		cfg, err := LoadConfig(Options{Environment: EnvDevelopment, EnvFile: envFile})
+		if err != nil {
+			t.Fatalf("LoadConfig() unexpected error: %v", err)
+		}
+
+		if cfg.ShutdownTimeout != 25*time.Second {
+			t.Errorf("ShutdownTimeout = %v, want %v", cfg.ShutdownTimeout, 25*time.Second)
+		}
+	})
+
+	t.Run("defaults shutdown timeout to 10 seconds when variable is missing", func(t *testing.T) {
+		clearLoadConfigEnv(t)
+		envFile := writeEnvironmentFile(
+			t,
+			"APP_ENV=dev\nDATABASE_URL=postgres://golist:secret@localhost:5432/golist\n",
+		)
+
+		cfg, err := LoadConfig(Options{Environment: EnvDevelopment, EnvFile: envFile})
+		if err != nil {
+			t.Fatalf("LoadConfig() unexpected error: %v", err)
+		}
+
+		if cfg.ShutdownTimeout != 10*time.Second {
+			t.Errorf("ShutdownTimeout = %v, want %v", cfg.ShutdownTimeout, 10*time.Second)
+		}
+	})
+
+	t.Run("rejects non numeric SHUTDOWN_TIMEOUT_SECONDS", func(t *testing.T) {
+		clearLoadConfigEnv(t)
+		envFile := writeEnvironmentFile(
+			t,
+			"APP_ENV=dev\nDATABASE_URL=postgres://golist:secret@localhost:5432/golist\nSHUTDOWN_TIMEOUT_SECONDS=abc\n",
+		)
+
+		_, err := LoadConfig(Options{Environment: EnvDevelopment, EnvFile: envFile})
+		if err == nil {
+			t.Fatal("LoadConfig() expected error, got nil")
+		}
+		if !strings.Contains(err.Error(), "SHUTDOWN_TIMEOUT_SECONDS must be an integer") {
+			t.Errorf("error = %q, want shutdown timeout integer validation", err)
+		}
+	})
+
+	t.Run("rejects zero or negative SHUTDOWN_TIMEOUT_SECONDS", func(t *testing.T) {
+		tests := []struct {
+			name  string
+			value string
+		}{
+			{name: "zero", value: "0"},
+			{name: "negative", value: "-10"},
+		}
+
+		for _, tt := range tests {
+			tt := tt
+			t.Run(tt.name, func(t *testing.T) {
+				clearLoadConfigEnv(t)
+				envFile := writeEnvironmentFile(
+					t,
+					"APP_ENV=dev\nDATABASE_URL=postgres://golist:secret@localhost:5432/golist\nSHUTDOWN_TIMEOUT_SECONDS="+tt.value+"\n",
+				)
+
+				_, err := LoadConfig(Options{Environment: EnvDevelopment, EnvFile: envFile})
+				if err == nil {
+					t.Fatal("LoadConfig() expected error, got nil")
+				}
+				if !strings.Contains(err.Error(), "shutdown timeout must be greater than zero") {
+					t.Errorf("error = %q, want shutdown timeout validation", err)
+				}
+			})
 		}
 	})
 

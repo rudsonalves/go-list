@@ -1,11 +1,15 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 
@@ -30,13 +34,25 @@ import (
 )
 
 func main() {
-	if err := run(os.Args[1:]); err != nil {
+	ctx, stop := signal.NotifyContext(
+		context.Background(),
+		os.Interrupt,
+		syscall.SIGTERM,
+	)
+
+	err := run(ctx, os.Args[1:])
+	stop()
+
+	if err != nil {
 		log.Printf("application terminated: %v", err)
 		os.Exit(1)
 	}
 }
 
-func run(args []string) error {
+func run(
+	ctx context.Context,
+	args []string,
+) error {
 	options, err := bootstrap.ParseOptions(args)
 	if err != nil {
 		return fmt.Errorf("invalid flags: %w", err)
@@ -46,6 +62,15 @@ func run(args []string) error {
 	if err != nil {
 		return fmt.Errorf("invalid configuration: %w", err)
 	}
+
+	return runConfigured(ctx, cfg)
+}
+
+var buildServer = func(cfg bootstrap.Config, handler http.Handler) httpServer {
+	return newServer(cfg, handler)
+}
+
+func runConfigured(ctx context.Context, cfg bootstrap.Config) error {
 
 	db, err := openDatabase(cfg.Database)
 	if err != nil {
@@ -111,27 +136,91 @@ func run(args []string) error {
 		itemHandler,
 	)
 
-	server := newServer(cfg, handler)
+	server := buildServer(cfg, handler)
 	log.Printf("server initialized: addr=%s env=%s",
-		server.Addr,
+		cfg.Addr(),
 		cfg.Environment,
 	)
 
-	return serve(server)
+	return serve(
+		ctx,
+		server,
+		cfg.ShutdownTimeout,
+	)
 }
 
 type httpServer interface {
 	ListenAndServe() error
+	Shutdown(context.Context) error
+	Close() error
 }
 
-func serve(server httpServer) error {
-	err := server.ListenAndServe()
-	if errors.Is(err, http.ErrServerClosed) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("serve HTTP: %w", err)
+func serve(
+	ctx context.Context,
+	server httpServer,
+	shutdownTimeout time.Duration,
+) error {
+	errorsCh := make(chan error, 1)
+
+	go func() {
+		errorsCh <- server.ListenAndServe()
+	}()
+
+	select {
+	case err := <-errorsCh:
+		return normalizeServeError(err)
+	case <-ctx.Done():
 	}
 
+	log.Println("shutdown initiated")
+
+	shutdownCtx, cancel := context.WithTimeout(
+		context.Background(),
+		shutdownTimeout,
+	)
+	defer cancel()
+
+	shutdownErr := server.Shutdown(shutdownCtx)
+	if shutdownErr != nil {
+		log.Printf(
+			"graceful shutdown failed; forcing server close: %v",
+			shutdownErr,
+		)
+
+		closeErr := server.Close()
+		serveErr := <-errorsCh
+
+		return errors.Join(
+			fmt.Errorf(
+				"shutdown HTTP server: %w",
+				shutdownErr,
+			),
+			normalizeCloseError(closeErr),
+			normalizeServeError(serveErr),
+		)
+	}
+
+	serveErr := normalizeServeError(<-errorsCh)
+	if serveErr != nil {
+		return serveErr
+	}
+
+	log.Println("shutdown completed")
 	return nil
+}
+
+func normalizeServeError(err error) error {
+	if err == nil || errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+
+	return fmt.Errorf("serve HTTP: %w", err)
+}
+
+func normalizeCloseError(err error) error {
+	if err == nil || errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+
+	return fmt.Errorf("close HTTP server: %w", err)
 }

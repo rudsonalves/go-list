@@ -109,12 +109,21 @@ func LoadConfig(opt Options) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	shutdownTimeout, err := envTime(
+		"SHUTDOWN_TIMEOUT_SECONDS",
+		10,
+	)
+	if err != nil {
+		return Config{}, err
+	}
+
 	cfg := Config{
-		Environment:   env,
-		Port:          envOrDefault("PORT", "8080"),
-		ReadTimeout:   readTimeout,
-		AllowedOrigin: envOrDefault("ALLOWED_ORIGIN", allowedOriginDefault),
-		Debug:         debug,
+		Environment:     env,
+		Port:            envOrDefault("PORT", "8080"),
+		ReadTimeout:     readTimeout,
+		ShutdownTimeout: shutdownTimeout,
+		AllowedOrigin:   envOrDefault("ALLOWED_ORIGIN", allowedOriginDefault),
+		Debug:           debug,
 		Database: DBConfig{
 			URL:             dbURL,
 			MaxOpenConns:    dbMaxOpenConns,

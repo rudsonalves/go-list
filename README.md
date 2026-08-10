@@ -98,6 +98,39 @@ make test-integration
 A variável `GOLIST_TEST_DATABASE_URL` deve apontar somente para um banco de testes.
 Cada teste cria e remove seu próprio schema isolado.
 
+## Encerramento da API
+
+A API trata `SIGINT` — incluindo `Ctrl+C` — e `SIGTERM` como solicitações de
+encerramento controlado. Ao receber o primeiro sinal, o servidor deixa de
+aceitar novas conexões e aguarda as requisições HTTP em andamento terminarem.
+O pool do PostgreSQL permanece disponível durante essa drenagem e só é fechado
+depois que o servidor HTTP termina.
+
+O prazo interno é configurado em segundos pela variável
+`SHUTDOWN_TIMEOUT_SECONDS`. Quando ela não está definida, o valor padrão é 10
+segundos. O valor deve ser um número inteiro maior que zero; valores inválidos
+impedem a inicialização da aplicação.
+
+Se a drenagem falhar ou não terminar dentro desse prazo, a aplicação força o
+fechamento do servidor e das conexões restantes. Os logs registram o início e a
+conclusão do encerramento gracioso ou, no caminho de falha, o acionamento desse
+fechamento forçado.
+
+O limite de parada configurado no ambiente de execução precisa ser maior que o
+prazo interno. Em produção, o gerenciador de processos, contêiner ou plataforma
+de deploy deve aguardar 20 segundos antes de interromper o processo à força.
+Isso reserva 10 segundos para a drenagem padrão e mais 10 segundos para fechar
+recursos e concluir a saída.
+
+O encerramento gracioso protege as requisições da instância que está parando,
+mas não garante uma atualização sem indisponibilidade. Essa garantia exige
+coordenação externa, como múltiplas instâncias, balanceamento, health checks e
+retirada da instância antes da parada.
+
+O ciclo atual também não coordena conexões SSE, WebSocket ou conexões HTTP
+obtidas por hijacking. Quando esses mecanismos forem implementados, precisarão
+de registro e encerramento próprios.
+
 ## Contrato de Resposta da API
 
 Padrão esperado para respostas HTTP:
