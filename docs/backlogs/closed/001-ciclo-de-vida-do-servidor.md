@@ -16,7 +16,7 @@ responsabilidade do ambiente de execução.
 **P0 — operação básica.** O item detalha a parte de graceful shutdown já
 registrada em `api/docs/pendencias.md` na seção de robustez do servidor HTTP.
 
-## Estado atual
+## Estado anterior à implementação
 
 - `main` chama `run` sem um contexto que represente o ciclo do processo;
 - `serve` chama `ListenAndServe` de forma bloqueante e apenas normaliza
@@ -276,9 +276,15 @@ Consequências:
 
 ## Acompanhamento
 
-**Estado:** Pronto para implementação.
+**Estado:** Concluído em 2026-08-10.
 
 **Tasks:**
-[`006-ciclo-de-vida-do-servidor-tasks.md`](006-ciclo-de-vida-do-servidor-tasks.md).
+[`001-ciclo-de-vida-do-servidor-tasks.md`](001-ciclo-de-vida-do-servidor-tasks.md).
 
-**Próximo passo:** executar as tarefas na ordem registrada na checklist.
+**Validação:** os testes próximos de `internal/bootstrap` e `cmd`, `make check`
+e `make test-race` foram executados com sucesso.
+
+**Limitações e itens adiados:** permanecem fora desta entrega a retirada da
+instância de balanceadores, health checks, atualização sem indisponibilidade e
+a coordenação de SSE, WebSocket e conexões hijacked. Esses itens estão
+registrados na seção “Fora de escopo”.

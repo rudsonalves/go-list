@@ -1,12 +1,77 @@
 # Changelog
 
+## 2026/08/10 - vol-2/cap13b
+
+This change implements graceful HTTP server shutdown for `SIGINT` and `SIGTERM`, allowing active requests to drain within a configurable timeout before forcing remaining connections closed.
+
+It also preserves database availability throughout server shutdown, adds deterministic lifecycle coverage, documents operational requirements, and closes the completed server-lifecycle backlog.
+
+1. **`cmd/main.go`**
+
+   * Added a process lifecycle context using `signal.NotifyContext` for `SIGINT` and `SIGTERM`.
+   * Refactored application startup to pass the lifecycle context through `run` and `runConfigured`.
+   * Extended the HTTP server abstraction with graceful `Shutdown` and forced `Close` operations.
+   * Ran `ListenAndServe` asynchronously so server completion and process cancellation can be coordinated.
+   * Added configurable graceful shutdown deadlines and forced closure when shutdown fails or times out.
+   * Preserved shutdown, close, and serving failures with contextual wrapping and `errors.Join`.
+   * Normalized `nil` and `http.ErrServerClosed` as expected server termination results.
+   * Added lifecycle logs for shutdown initiation, successful completion, and forced closure.
+   * Kept database cleanup deferred until the HTTP server has fully stopped.
+
+2. **`cmd/main_test.go`**
+
+   * Added coverage for context-aware flag validation and application execution.
+   * Verified that the PostgreSQL pool remains available during request drainage and closes only after the server stops.
+   * Replaced the synchronous server stub with a channel-controlled test double for deterministic concurrency tests.
+   * Covered spontaneous server completion, graceful shutdown, deadline expiration, forced closure, and lifecycle logging.
+   * Verified shutdown deadlines and ensured forced closure is not invoked on successful graceful shutdown.
+   * Added tests confirming that shutdown, close, and serving errors remain individually discoverable when combined.
+   * Added unit coverage for serving and closing error normalization.
+
+3. **`internal/bootstrap`**
+
+   * Added `ShutdownTimeout` to the application configuration.
+   * Loaded `SHUTDOWN_TIMEOUT_SECONDS` with a default value of 10 seconds.
+   * Added validation requiring the shutdown timeout to be greater than zero.
+   * Added tests for explicit and default timeout values, non-numeric input, zero, and negative durations.
+   * Updated existing valid configuration fixtures to include the required shutdown timeout.
+
+4. **Environment configuration examples**
+
+   * Added `SHUTDOWN_TIMEOUT_SECONDS=10` to `.env.dev.example`, `.env.test.example`, `.env.stag.example`, and `.env.prod.example`.
+
+5. **`README.md`**
+
+   * Documented controlled shutdown behavior for `SIGINT`, `Ctrl+C`, and `SIGTERM`.
+   * Described request drainage, PostgreSQL pool lifecycle, timeout configuration, validation, forced closure, and shutdown logging.
+   * Recorded the 20-second production termination allowance required around the 10-second internal timeout.
+   * Clarified that graceful shutdown does not independently provide zero-downtime deployment.
+   * Documented the current limitations for SSE, WebSocket, and hijacked HTTP connections.
+
+6. **`docs/backlogs/closed`**
+
+   * Moved the server lifecycle backlog and task checklist into the closed backlog folder.
+   * Corrected task-document references to use the `001` backlog identifier.
+   * Marked all implementation, testing, documentation, and validation tasks as completed.
+   * Updated the main backlog with its completion date, successful validation record, and deferred operational limitations.
+
+7. **`CHANGELOG.md`**
+
+   * Updated the existing planning entry to reference the backlog documents in their new closed locations.
+
+### Conclusion
+
+The API now responds to termination signals with a bounded graceful shutdown, retains shared database resources during HTTP drainage, and falls back to forced closure while preserving all relevant errors.
+
+Configuration examples, operational documentation, deterministic tests, and closed backlog records now reflect the completed server lifecycle implementation.
+
 ## 2026/08/10 - vol-2/cap13a
 
 This change adds the planning documentation for implementing a predictable HTTP server lifecycle and graceful shutdown flow. It defines the intended process-signal handling, configurable drainage timeout, forced-close fallback, and resource-release ordering.
 
 The documentation also provides an implementation checklist covering configuration, concurrency coordination, error preservation, deterministic testing, operational guidance, and final validation.
 
-1. **`docs/backlogs/001-ciclo-de-vida-do-servidor.md`**
+1. **`docs/backlogs/closed/001-ciclo-de-vida-do-servidor.md`**
 
    * Added a P0 backlog for graceful HTTP server shutdown in response to `SIGINT` and `SIGTERM`.
    * Defined a configurable `SHUTDOWN_TIMEOUT_SECONDS` value with a 10-second default and validation that rejects zero or negative durations.
@@ -18,7 +83,7 @@ The documentation also provides an implementation checklist covering configurati
    * Recorded decisions for the default timeout, the 20-second production termination limit, additional-signal handling, and shutdown lifecycle logging.
    * Clarified excluded concerns, including readiness checks, zero-downtime deployment, streaming connections, request timeouts, and migration strategy.
 
-2. **`docs/backlogs/001-ciclo-de-vida-do-servidor-tasks.md`**
+2. **`docs/backlogs/closed/001-ciclo-de-vida-do-servidor-tasks.md`**
 
    * Added an execution checklist derived from the graceful-shutdown backlog decisions.
    * Broke the work into ordered tasks for bootstrap configuration, process lifecycle context, server result normalization, graceful drainage, forced closure, composition-root integration, documentation, and final validation.

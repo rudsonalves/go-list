@@ -58,13 +58,14 @@ type DBConfig struct {
 }
 
 type Config struct {
-	Environment   string
-	Port          string
-	AllowedOrigin string
-	ReadTimeout   time.Duration
-	Debug         bool
-	Database      DBConfig
-	JWT           JWTConfig
+	Environment     string
+	Port            string
+	AllowedOrigin   string
+	ReadTimeout     time.Duration
+	ShutdownTimeout time.Duration
+	Debug           bool
+	Database        DBConfig
+	JWT             JWTConfig
 }
 
 func (c Config) Addr() string {
@@ -111,6 +112,12 @@ func (c Config) validate() error {
 	if c.JWT.RefreshTTL <= 0 {
 		return errors.New(
 			"JWT refresh TTL must be greater than zero",
+		)
+	}
+
+	if c.ShutdownTimeout <= 0 {
+		return errors.New(
+			"shutdown timeout must be greater than zero",
 		)
 	}
 

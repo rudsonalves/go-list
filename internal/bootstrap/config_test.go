@@ -17,10 +17,11 @@ func TestConfig_validate(t *testing.T) {
 		{
 			name: "valid config",
 			cfg: Config{
-				Environment:   "dev",
-				Port:          "8080",
-				AllowedOrigin: "http://localhost:5173",
-				ReadTimeout:   5 * time.Second,
+				Environment:     "dev",
+				Port:            "8080",
+				AllowedOrigin:   "http://localhost:5173",
+				ReadTimeout:     5 * time.Second,
+				ShutdownTimeout: 10 * time.Second,
 				JWT: JWTConfig{
 					Secret:     []byte("0123456789abcdef0123456789abcdef"),
 					Issuer:     "golist-test",
@@ -178,10 +179,11 @@ func TestConfig_validate(t *testing.T) {
 		{
 			name: "negative refresh ttl",
 			cfg: Config{
-				Environment:   "dev",
-				Port:          "8080",
-				AllowedOrigin: "http://localhost:5173",
-				ReadTimeout:   5 * time.Second,
+				Environment:     "dev",
+				Port:            "8080",
+				AllowedOrigin:   "http://localhost:5173",
+				ReadTimeout:     5 * time.Second,
+				ShutdownTimeout: 10 * time.Second,
 				JWT: JWTConfig{
 					Secret:     []byte("0123456789abcdef0123456789abcdef"),
 					Issuer:     "golist-test",
@@ -200,6 +202,60 @@ func TestConfig_validate(t *testing.T) {
 			},
 			wantErr: true,
 			errMsg:  "JWT refresh TTL must be greater than zero",
+		},
+		{
+			name: "zero shutdown timeout",
+			cfg: Config{
+				Environment:     "dev",
+				Port:            "8080",
+				AllowedOrigin:   "http://localhost:5173",
+				ReadTimeout:     5 * time.Second,
+				ShutdownTimeout: 0,
+				JWT: JWTConfig{
+					Secret:     []byte("0123456789abcdef0123456789abcdef"),
+					Issuer:     "golist-test",
+					Audience:   "golist-clients",
+					ClientIDs:  []string{"golist-mobile"},
+					AccessTTL:  15 * time.Minute,
+					RefreshTTL: 48 * time.Hour,
+				},
+				Database: DBConfig{
+					URL:             "postgres://golist:secret@localhost:5432/golist",
+					MaxOpenConns:    10,
+					MaxIdleConns:    5,
+					ConnMaxIdleTime: 5 * time.Minute,
+					ConnMaxLifetime: 30 * time.Minute,
+				},
+			},
+			wantErr: true,
+			errMsg:  "shutdown timeout must be greater than zero",
+		},
+		{
+			name: "negative shutdown timeout",
+			cfg: Config{
+				Environment:     "dev",
+				Port:            "8080",
+				AllowedOrigin:   "http://localhost:5173",
+				ReadTimeout:     5 * time.Second,
+				ShutdownTimeout: -1 * time.Second,
+				JWT: JWTConfig{
+					Secret:     []byte("0123456789abcdef0123456789abcdef"),
+					Issuer:     "golist-test",
+					Audience:   "golist-clients",
+					ClientIDs:  []string{"golist-mobile"},
+					AccessTTL:  15 * time.Minute,
+					RefreshTTL: 48 * time.Hour,
+				},
+				Database: DBConfig{
+					URL:             "postgres://golist:secret@localhost:5432/golist",
+					MaxOpenConns:    10,
+					MaxIdleConns:    5,
+					ConnMaxIdleTime: 5 * time.Minute,
+					ConnMaxLifetime: 30 * time.Minute,
+				},
+			},
+			wantErr: true,
+			errMsg:  "shutdown timeout must be greater than zero",
 		},
 	}
 
